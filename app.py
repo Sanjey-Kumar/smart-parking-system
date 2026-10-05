@@ -9,6 +9,7 @@ import pandas as pd
 import mysql.connector
 import qrcode
 import socket
+import os
 
 from datetime import datetime, timedelta
 
@@ -37,7 +38,10 @@ from functools import wraps
 
 app = Flask(__name__)
 
-app.secret_key = "smart_parking_secret_key_2026"
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    "smart_parking_secret_key_2026"
+)
 
 
 # =========================================================
@@ -238,10 +242,11 @@ MODEL_RMSE = MODEL_METRICS.get(
 def get_db_connection():
 
     return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="12345678",
-        database="smart_parking"
+        host=os.environ.get("DB_HOST", "localhost"),
+        port=int(os.environ.get("DB_PORT", "3306")),
+        user=os.environ.get("DB_USER", "root"),
+        password=os.environ.get("DB_PASSWORD", "12345678"),
+        database=os.environ.get("DB_NAME", "smart_parking")
     )
 
 
@@ -2928,16 +2933,15 @@ def reservation_qr(reservation_id):
         verification_token = create_qr_token(reservation_id)
 
         # =========================================================
-        # MOBILE/LAN QR URL
+        # PUBLIC/DEPLOYED QR URL
         # =========================================================
-        # Detect the PC's current LAN IP so a changed DHCP address
-        # does not leave the QR code pointing to an old address.
-        lan_ip = get_lan_ip()
-        qr_base_url = f"http://{lan_ip}:5000"
-
-        verification_url = (
-            f"{qr_base_url}/verify-qr/{reservation_id}"
-            f"?token={verification_token}"
+        # _external=True uses the current public host when deployed
+        # on Render (HTTPS), while still working locally.
+        verification_url = url_for(
+            "verify_qr",
+            reservation_id=reservation_id,
+            token=verification_token,
+            _external=True
         )
 
         print("QR Verification URL:", verification_url)
