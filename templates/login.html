@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+```
+<title>Smart Parking | Login</title>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, #0f172a, #1e3a5f);
+    }
+
+    .login-container {
+        width: 900px;
+        max-width: 92%;
+        min-height: 520px;
+
+        display: flex;
+
+        background: white;
+        border-radius: 20px;
+        overflow: hidden;
+
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+
+    /* ==============================
+       LEFT SIDE
+    ============================== */
+
+    .login-left {
+        width: 50%;
+        padding: 50px;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+
+        background: linear-gradient(
+            145deg,
+            #2563eb,
+            #1d4ed8
+        );
+
+        color: white;
+    }
+
+    .logo {
+        font-size: 48px;
+        margin-bottom: 20px;
+    }
+
+    .login-left h1 {
+        font-size: 34px;
+        margin-bottom: 15px;
+    }
+
+    .login-left p {
+        font-size: 16px;
+        line-height: 1.7;
+        opacity: 0.9;
+    }
+
+    .parking-info {
+        margin-top: 35px;
+
+        display: flex;
+        gap: 15px;
+        align-items: center;
+    }
+
+    .parking-icon {
+        width: 55px;
+        height: 55px;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        border-radius: 12px;
+
+        background: rgba(255, 255, 255, 0.15);
+
+        font-size: 28px;
+    }
+
+    /* ==============================
+       RIGHT SIDE
+    ============================== */
+
+    .login-right {
+        width: 50%;
+        padding: 50px;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    .login-right h2 {
+        font-size: 30px;
+        color: #111827;
+        margin-bottom: 8px;
+    }
+
+    .subtitle {
+        color: #6b7280;
+        margin-bottom: 30px;
+    }
+
+    /* ==============================
+       FLASH MESSAGES
+    ============================== */
+
+    .flash-message {
+        padding: 12px 15px;
+
+        border-radius: 8px;
+
+        margin-bottom: 20px;
+
+        font-size: 14px;
+
+        text-align: center;
+    }
+
+    .flash-error {
+        background: #fee2e2;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+    }
+
+    .flash-success {
+        background: #dcfce7;
+        color: #15803d;
+        border: 1px solid #bbf7d0;
+    }
+
+    /* ==============================
+       FORM
+    ============================== */
+
+    .form-group {
+        margin-bottom: 20px;
+    }
+
+    .form-group label {
+        display: block;
+
+        margin-bottom: 8px;
+
+        font-size: 14px;
+        font-weight: 600;
+
+        color: #374151;
+    }
+
+    .input-box {
+        position: relative;
+    }
+
+    .input-box span {
+        position: absolute;
+
+        left: 15px;
+        top: 50%;
+
+        transform: translateY(-50%);
+
+        color: #6b7280;
+
+        font-size: 16px;
+    }
+
+    .input-box input {
+        width: 100%;
+
+        padding: 14px 15px 14px 45px;
+
+        border: 1px solid #d1d5db;
+
+        border-radius: 10px;
+
+        font-size: 15px;
+
+        outline: none;
+
+        transition: 0.3s;
+    }
+
+    .input-box input:focus {
+        border-color: #2563eb;
+
+        box-shadow:
+            0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* ==============================
+       LOGIN BUTTON
+    ============================== */
+
+    .login-button {
+        width: 100%;
+
+        padding: 14px;
+
+        border: none;
+
+        border-radius: 10px;
+
+        background: #2563eb;
+
+        color: white;
+
+        font-size: 16px;
+
+        font-weight: 600;
+
+        cursor: pointer;
+
+        transition: 0.3s;
+    }
+
+    .login-button:hover {
+        background: #1d4ed8;
+
+        transform: translateY(-1px);
+    }
+
+    /* ==============================
+       REGISTER LINK
+    ============================== */
+
+    .register-link {
+        margin-top: 20px;
+
+        text-align: center;
+
+        font-size: 14px;
+
+        color: #6b7280;
+    }
+
+    .register-link a {
+        color: #2563eb;
+
+        text-decoration: none;
+
+        font-weight: 600;
+    }
+
+    .register-link a:hover {
+        text-decoration: underline;
+    }
+
+    /* ==============================
+       FOOTER
+    ============================== */
+
+    .footer-text {
+        margin-top: 25px;
+
+        text-align: center;
+
+        font-size: 13px;
+
+        color: #9ca3af;
+    }
+
+    /* ==============================
+       RESPONSIVE
+    ============================== */
+
+    @media (max-width: 700px) {
+
+        .login-container {
+            flex-direction: column;
+        }
+
+        .login-left,
+        .login-right {
+            width: 100%;
+        }
+
+        .login-left {
+            padding: 35px;
+
+            min-height: 260px;
+        }
+
+        .login-right {
+            padding: 35px;
+        }
+
+        .login-left h1 {
+            font-size: 28px;
+        }
+    }
+</style>
+```
+
+</head>
+
+<body>
+
+```
+<div class="login-container">
+
+    <!-- ==========================================
+         LEFT SECTION
+    =========================================== -->
+
+    <div class="login-left">
+
+        <div class="logo">
+            🅿️
+        </div>
+
+        <h1>
+            Smart Parking
+        </h1>
+
+        <p>
+            Intelligent parking management system
+            designed to monitor parking availability,
+            manage vehicle entry and exit, and provide
+            smart occupancy predictions.
+        </p>
+
+        <div class="parking-info">
+
+            <div class="parking-icon">
+                🚗
+            </div>
+
+            <div>
+
+                <strong>
+                    Smart & Efficient
+                </strong>
+
+                <br>
+
+                <span>
+                    Manage your parking easily
+                </span>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================
+         RIGHT SECTION
+    =========================================== -->
+
+    <div class="login-right">
+
+        <h2>
+            Welcome Back
+        </h2>
+
+        <p class="subtitle">
+            Login to access your parking dashboard
+        </p>
+
+
+        <!-- ======================================
+             FLASK FLASH MESSAGES
+        ======================================= -->
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% if messages %}
+
+                {% for category, message in messages %}
+
+                    <div
+                        class="flash-message
+                        {% if category == 'error' %}
+                            flash-error
+                        {% elif category == 'success' %}
+                            flash-success
+                        {% endif %}"
+                    >
+
+                        {{ message }}
+
+                    </div>
+
+                {% endfor %}
+
+            {% endif %}
+
+        {% endwith %}
+
+
+        <!-- ======================================
+             LOGIN FORM
+        ======================================= -->
+
+        <form
+            method="POST"
+            action="{{ url_for('login') }}"
+        >
+
+            <!-- EMAIL -->
+
+            <div class="form-group">
+
+                <label for="email">
+                    Email
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        ✉️
+                    </span>
+
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="Enter your email"
+                        autocomplete="email"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- PASSWORD -->
+
+            <div class="form-group">
+
+                <label for="password">
+                    Password
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        🔒
+                    </span>
+
+                    <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        placeholder="Enter your password"
+                        autocomplete="current-password"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- LOGIN BUTTON -->
+
+            <button
+                type="submit"
+                class="login-button"
+            >
+                Login
+            </button>
+
+        </form>
+
+
+        <!-- ======================================
+             REGISTER LINK
+        ======================================= -->
+
+        <div class="register-link">
+
+            Don't have an account?
+
+            <a href="{{ url_for('register') }}">
+                Create an account
+            </a>
+
+        </div>
+
+
+        <!-- ======================================
+             FOOTER
+        ======================================= -->
+
+        <div class="footer-text">
+
+            Smart Parking Management System
+
+        </div>
+
+    </div>
+
+</div>
+```
+
+</body>
+
+</html>

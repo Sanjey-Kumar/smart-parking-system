@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Reserve Parking Slot | Smart Parking</title>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f6f8;
+            color: #1f2937;
+            min-height: 100vh;
+        }
+
+        /* ================= HEADER ================= */
+
+        header {
+            background: #1f2937;
+            color: white;
+            padding: 28px 20px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin: 0 0 8px;
+            font-size: 30px;
+        }
+
+        header p {
+            margin: 0;
+            color: #d1d5db;
+            font-size: 15px;
+        }
+
+        /* ================= NAVIGATION ================= */
+
+        .navigation {
+            background: white;
+            padding: 15px;
+            text-align: center;
+            border-bottom: 1px solid #e5e7eb;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+        }
+
+        .navigation a {
+            text-decoration: none;
+            color: #2563eb;
+            font-weight: bold;
+            margin: 0 10px;
+        }
+
+        .navigation a:hover {
+            color: #1d4ed8;
+        }
+
+        /* ================= MAIN ================= */
+
+        .container {
+            width: 90%;
+            max-width: 700px;
+            margin: 45px auto;
+        }
+
+        /* ================= FLASH MESSAGE ================= */
+
+        .alert {
+            padding: 13px 16px;
+            border-radius: 9px;
+            margin-bottom: 20px;
+            font-size: 13px;
+            border: 1px solid;
+        }
+
+        .alert-success {
+            background: #ecfdf5;
+            border-color: #bbf7d0;
+            color: #166534;
+        }
+
+        .alert-warning {
+            background: #fff7ed;
+            border-color: #fed7aa;
+            color: #b45309;
+        }
+
+        .alert-error {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+
+        /* ================= RESERVATION CARD ================= */
+
+        .reservation-card {
+            background: white;
+            border-radius: 18px;
+            padding: 35px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .reservation-title {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .reservation-title .icon {
+            font-size: 42px;
+            margin-bottom: 10px;
+        }
+
+        .reservation-title h2 {
+            margin: 0 0 8px;
+            font-size: 26px;
+        }
+
+        .reservation-title p {
+            margin: 0;
+            color: #6b7280;
+            font-size: 14px;
+        }
+
+        /* ================= SELECTED SLOT ================= */
+
+        .slot-display {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 14px;
+            padding: 22px;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .slot-display .label {
+            display: block;
+            color: #64748b;
+            font-size: 13px;
+            margin-bottom: 7px;
+        }
+
+        .slot-number {
+            display: inline-block;
+            background: #2563eb;
+            color: white;
+            font-size: 28px;
+            font-weight: bold;
+            padding: 10px 25px;
+            border-radius: 10px;
+        }
+
+        .available-text {
+            display: block;
+            color: #16a34a;
+            font-size: 13px;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        /* ================= FORM ================= */
+
+        .form-group {
+            margin-bottom: 22px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .input-wrapper {
+            position: relative;
+        }
+
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 17px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 14px 14px 14px 45px;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            font-size: 15px;
+            outline: none;
+            transition: 0.2s;
+            background: #fff;
+        }
+
+        .form-group input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .form-help {
+            margin-top: 6px;
+            color: #6b7280;
+            font-size: 12px;
+        }
+
+        /* ================= BUTTONS ================= */
+
+        .button-group {
+            display: flex;
+            gap: 12px;
+            margin-top: 30px;
+        }
+
+        .confirm-button,
+        .back-button {
+            flex: 1;
+            padding: 14px 18px;
+            border-radius: 9px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            text-align: center;
+            text-decoration: none;
+            transition: 0.2s;
+        }
+
+        .confirm-button {
+            border: none;
+            background: #2563eb;
+            color: white;
+        }
+
+        .confirm-button:hover {
+            background: #1d4ed8;
+            transform: translateY(-1px);
+        }
+
+        .back-button {
+            border: 1px solid #cbd5e1;
+            background: white;
+            color: #374151;
+        }
+
+        .back-button:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+
+        /* ================= SECURITY NOTE ================= */
+
+        .security-note {
+            margin-top: 25px;
+            padding: 14px;
+            border-radius: 9px;
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 12px;
+            text-align: center;
+        }
+
+        /* ================= FOOTER ================= */
+
+        footer {
+            margin-top: 50px;
+            padding: 20px;
+            background: #1f2937;
+            color: #d1d5db;
+            text-align: center;
+            font-size: 13px;
+        }
+
+        /* ================= MOBILE ================= */
+
+        @media (max-width: 600px) {
+
+            header h1 {
+                font-size: 23px;
+            }
+
+            .container {
+                width: 94%;
+                margin: 25px auto;
+            }
+
+            .reservation-card {
+                padding: 24px 18px;
+            }
+
+            .reservation-title h2 {
+                font-size: 22px;
+            }
+
+            .button-group {
+                flex-direction: column;
+            }
+
+            .confirm-button,
+            .back-button {
+                width: 100%;
+            }
+
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+
+<!-- =====================================================
+     HEADER
+===================================================== -->
+
+<header>
+
+    <h1>
+        Smart Parking Management System
+    </h1>
+
+    <p>
+        Secure & Easy Parking Reservation
+    </p>
+
+</header>
+
+
+<!-- =====================================================
+     NAVIGATION
+===================================================== -->
+
+<div class="navigation">
+
+    <a href="{{ url_for('home') }}">
+        🏠 Dashboard
+    </a>
+
+    <span>|</span>
+
+    <a href="{{ url_for('reservations') }}">
+        📋 Reservation History
+    </a>
+
+</div>
+
+
+<!-- =====================================================
+     MAIN
+===================================================== -->
+
+<div class="container">
+
+
+    <!-- =================================================
+         FLASH MESSAGES
+    ================================================== -->
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+
+        {% if messages %}
+
+            {% for category, message in messages %}
+
+                <div class="alert
+                    {% if category == 'success' %}
+                        alert-success
+                    {% elif category == 'warning' %}
+                        alert-warning
+                    {% else %}
+                        alert-error
+                    {% endif %}
+                ">
+
+                    {% if category == 'success' %}
+                        ✓
+                    {% elif category == 'warning' %}
+                        ⚠
+                    {% else %}
+                        ✕
+                    {% endif %}
+
+                    {{ message }}
+
+                </div>
+
+            {% endfor %}
+
+        {% endif %}
+
+    {% endwith %}
+
+
+    <!-- =================================================
+         RESERVATION CARD
+    ================================================== -->
+
+    <div class="reservation-card">
+
+
+        <!-- TITLE -->
+
+        <div class="reservation-title">
+
+            <div class="icon">
+                🅿️
+            </div>
+
+            <h2>
+                Reserve Parking Slot
+            </h2>
+
+            <p>
+                Enter your details to reserve this parking slot.
+            </p>
+
+        </div>
+
+
+        <!-- =================================================
+             SELECTED SLOT
+        ================================================== -->
+
+        <div class="slot-display">
+
+            <span class="label">
+                Selected Parking Slot
+            </span>
+
+            <span class="slot-number">
+
+                {{ slot.slot_number }}
+
+            </span>
+
+            <span class="available-text">
+                ● Available for Reservation
+            </span>
+
+        </div>
+
+
+        <!-- =================================================
+             RESERVATION FORM
+        ================================================== -->
+
+        <form
+            method="POST"
+            action="{{ url_for('reserve', slot_number=slot.slot_number) }}"
+        >
+
+
+            <!-- VEHICLE NUMBER -->
+
+            <div class="form-group">
+
+                <label for="vehicle_number">
+                    Vehicle Number
+                </label>
+
+                <div class="input-wrapper">
+
+                    <span class="input-icon">
+                        🚗
+                    </span>
+
+                    <input
+                        type="text"
+                        id="vehicle_number"
+                        name="vehicle_number"
+                        placeholder="TN 00 AB 0000"
+                        maxlength="15"
+                        autocomplete="off"
+                        required
+                    >
+
+                </div>
+
+                <div class="form-help">
+                    Enter your vehicle registration number.
+                </div>
+
+            </div>
+
+
+            <!-- CUSTOMER NAME -->
+
+            <div class="form-group">
+
+                <label for="reserved_by">
+                    Customer Name
+                </label>
+
+                <div class="input-wrapper">
+
+                    <span class="input-icon">
+                        👤
+                    </span>
+
+                    <input
+                        type="text"
+                        id="reserved_by"
+                        name="reserved_by"
+                        value="{{ session.get('user_name', '') }}"
+                        placeholder="Enter your full name"
+                        maxlength="100"
+                        autocomplete="name"
+                        required
+                    >
+
+                </div>
+
+                <div class="form-help">
+                    Enter the name of the person making the reservation.
+                </div>
+
+            </div>
+
+
+            <!-- BUTTONS -->
+
+            <div class="button-group">
+
+                <a
+                    href="{{ url_for('home') }}"
+                    class="back-button"
+                >
+                    ← Back
+                </a>
+
+                <button
+                    type="submit"
+                    class="confirm-button"
+                >
+                    ✓ Confirm Reservation
+                </button>
+
+            </div>
+
+
+        </form>
+
+
+        <!-- SECURITY NOTE -->
+
+        <div class="security-note">
+
+            🔒 Your reservation details are securely recorded
+            in the parking management system.
+
+        </div>
+
+
+    </div>
+
+
+</div>
+
+
+<!-- =====================================================
+     FOOTER
+===================================================== -->
+
+<footer>
+
+    Smart Parking Management System
+
+    <br>
+
+    Real-Time Monitoring • Reservation • AI Prediction
+
+</footer>
+
+
+</body>
+
+</html>

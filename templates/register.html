@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+```
+<title>Smart Parking | Register</title>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body {
+        min-height: 100vh;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        background: linear-gradient(
+            135deg,
+            #0f172a,
+            #1e3a5f
+        );
+    }
+
+    .register-container {
+        width: 900px;
+        max-width: 92%;
+        min-height: 560px;
+
+        display: flex;
+
+        background: white;
+
+        border-radius: 20px;
+
+        overflow: hidden;
+
+        box-shadow:
+            0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+
+    /* ================================
+       LEFT SIDE
+    ================================= */
+
+    .register-left {
+        width: 50%;
+
+        padding: 50px;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+
+        background: linear-gradient(
+            145deg,
+            #2563eb,
+            #1d4ed8
+        );
+
+        color: white;
+    }
+
+    .logo {
+        font-size: 48px;
+        margin-bottom: 20px;
+    }
+
+    .register-left h1 {
+        font-size: 34px;
+        margin-bottom: 15px;
+    }
+
+    .register-left p {
+        font-size: 16px;
+        line-height: 1.7;
+        opacity: 0.9;
+    }
+
+    .parking-info {
+        margin-top: 35px;
+
+        display: flex;
+        gap: 15px;
+
+        align-items: center;
+    }
+
+    .parking-icon {
+        width: 55px;
+        height: 55px;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        border-radius: 12px;
+
+        background: rgba(
+            255,
+            255,
+            255,
+            0.15
+        );
+
+        font-size: 28px;
+    }
+
+    /* ================================
+       RIGHT SIDE
+    ================================= */
+
+    .register-right {
+        width: 50%;
+
+        padding: 45px 50px;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    .register-right h2 {
+        font-size: 30px;
+
+        color: #111827;
+
+        margin-bottom: 8px;
+    }
+
+    .subtitle {
+        color: #6b7280;
+
+        margin-bottom: 25px;
+    }
+
+    /* ================================
+       FORM
+    ================================= */
+
+    .form-group {
+        margin-bottom: 17px;
+    }
+
+    .form-group label {
+        display: block;
+
+        margin-bottom: 7px;
+
+        font-size: 14px;
+
+        font-weight: 600;
+
+        color: #374151;
+    }
+
+    .input-box {
+        position: relative;
+    }
+
+    .input-box span {
+        position: absolute;
+
+        left: 15px;
+        top: 50%;
+
+        transform: translateY(-50%);
+
+        color: #6b7280;
+    }
+
+    .input-box input {
+        width: 100%;
+
+        padding: 13px 15px 13px 45px;
+
+        border: 1px solid #d1d5db;
+
+        border-radius: 10px;
+
+        font-size: 15px;
+
+        outline: none;
+
+        transition: 0.3s;
+    }
+
+    .input-box input:focus {
+        border-color: #2563eb;
+
+        box-shadow:
+            0 0 0 3px
+            rgba(
+                37,
+                99,
+                235,
+                0.12
+            );
+    }
+
+    /* ================================
+       REGISTER BUTTON
+    ================================= */
+
+    .register-button {
+        width: 100%;
+
+        padding: 14px;
+
+        margin-top: 5px;
+
+        border: none;
+
+        border-radius: 10px;
+
+        background: #2563eb;
+
+        color: white;
+
+        font-size: 16px;
+
+        font-weight: 600;
+
+        cursor: pointer;
+
+        transition: 0.3s;
+    }
+
+    .register-button:hover {
+        background: #1d4ed8;
+
+        transform: translateY(-1px);
+    }
+
+    /* ================================
+       FLASH MESSAGES
+    ================================= */
+
+    .flash-message {
+        padding: 10px 12px;
+
+        margin-bottom: 15px;
+
+        border-radius: 8px;
+
+        font-size: 14px;
+
+        text-align: center;
+    }
+
+    .flash-error {
+        background: #fee2e2;
+
+        color: #b91c1c;
+
+        border: 1px solid #fecaca;
+    }
+
+    .flash-success {
+        background: #dcfce7;
+
+        color: #15803d;
+
+        border: 1px solid #bbf7d0;
+    }
+
+    /* ================================
+       LOGIN LINK
+    ================================= */
+
+    .login-link {
+        margin-top: 20px;
+
+        text-align: center;
+
+        font-size: 14px;
+
+        color: #6b7280;
+    }
+
+    .login-link a {
+        color: #2563eb;
+
+        font-weight: 600;
+
+        text-decoration: none;
+    }
+
+    .login-link a:hover {
+        text-decoration: underline;
+    }
+
+    .footer-text {
+        margin-top: 20px;
+
+        text-align: center;
+
+        font-size: 13px;
+
+        color: #9ca3af;
+    }
+
+    /* ================================
+       RESPONSIVE
+    ================================= */
+
+    @media (max-width: 700px) {
+
+        .register-container {
+            flex-direction: column;
+        }
+
+        .register-left,
+        .register-right {
+            width: 100%;
+        }
+
+        .register-left {
+            padding: 35px;
+
+            min-height: 260px;
+        }
+
+        .register-right {
+            padding: 35px;
+        }
+
+        .register-left h1 {
+            font-size: 28px;
+        }
+    }
+</style>
+```
+
+</head>
+
+<body>
+
+```
+<div class="register-container">
+
+    <!-- ================================
+         LEFT SECTION
+    ================================= -->
+
+    <div class="register-left">
+
+        <div class="logo">
+            🅿️
+        </div>
+
+        <h1>
+            Smart Parking
+        </h1>
+
+        <p>
+            Create your account and access
+            the intelligent parking management
+            system.
+        </p>
+
+        <div class="parking-info">
+
+            <div class="parking-icon">
+                🚗
+            </div>
+
+            <div>
+                <strong>
+                    Smart & Efficient
+                </strong>
+
+                <br>
+
+                <span>
+                    Manage your parking easily
+                </span>
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ================================
+         RIGHT SECTION
+    ================================= -->
+
+    <div class="register-right">
+
+        <h2>
+            Create Account
+        </h2>
+
+        <p class="subtitle">
+            Register to use Smart Parking
+        </p>
+
+
+        <!-- ================================
+             FLASK FLASH MESSAGES
+        ================================= -->
+
+        {% with messages = get_flashed_messages(
+            with_categories=true
+        ) %}
+
+            {% if messages %}
+
+                {% for category, message in messages %}
+
+                    <div
+                        class="flash-message
+                        {% if category == 'error' %}
+                            flash-error
+                        {% else %}
+                            flash-success
+                        {% endif %}"
+                    >
+                        {{ message }}
+                    </div>
+
+                {% endfor %}
+
+            {% endif %}
+
+        {% endwith %}
+
+
+        <!-- ================================
+             REGISTER FORM
+        ================================= -->
+
+        <form
+            method="POST"
+            action="{{ url_for('register') }}"
+        >
+
+            <!-- NAME -->
+
+            <div class="form-group">
+
+                <label for="name">
+                    Full Name
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        👤
+                    </span>
+
+                    <input
+                        type="text"
+                        id="name"
+                        name="name"
+                        placeholder="Enter your full name"
+                        autocomplete="name"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- EMAIL -->
+
+            <div class="form-group">
+
+                <label for="email">
+                    Email Address
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        ✉️
+                    </span>
+
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="Enter your email"
+                        autocomplete="email"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- PASSWORD -->
+
+            <div class="form-group">
+
+                <label for="password">
+                    Password
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        🔒
+                    </span>
+
+                    <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        placeholder="Minimum 6 characters"
+                        autocomplete="new-password"
+                        minlength="6"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- CONFIRM PASSWORD -->
+
+            <div class="form-group">
+
+                <label for="confirm_password">
+                    Confirm Password
+                </label>
+
+                <div class="input-box">
+
+                    <span>
+                        🔐
+                    </span>
+
+                    <input
+                        type="password"
+                        id="confirm_password"
+                        name="confirm_password"
+                        placeholder="Re-enter your password"
+                        autocomplete="new-password"
+                        minlength="6"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+
+            <!-- REGISTER BUTTON -->
+
+            <button
+                type="submit"
+                class="register-button"
+            >
+                Create Account
+            </button>
+
+        </form>
+
+
+        <!-- LOGIN LINK -->
+
+        <div class="login-link">
+
+            Already have an account?
+
+            <a href="{{ url_for('login') }}">
+                Login
+            </a>
+
+        </div>
+
+
+        <div class="footer-text">
+            Smart Parking Management System
+        </div>
+
+    </div>
+
+</div>
+```
+
+</body>
+
+</html>

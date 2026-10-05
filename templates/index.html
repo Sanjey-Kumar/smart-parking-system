@@ -1,0 +1,2383 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Smart Parking | Dashboard</title>
+
+    <style>
+
+        /* =====================================================
+           RESET
+        ===================================================== */
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: #eef2f7;
+            color: #172033;
+        }
+
+        a {
+            text-decoration: none;
+        }
+
+
+        /* =====================================================
+           HEADER
+        ===================================================== */
+
+        .header {
+            background: #111827;
+            color: white;
+            padding: 20px 5%;
+
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-icon {
+            width: 48px;
+            height: 48px;
+
+            background: #2563eb;
+
+            border-radius: 12px;
+
+            display: flex;
+            justify-content: center;
+            align-items: center;
+
+            font-size: 25px;
+        }
+
+        .brand h1 {
+            font-size: 21px;
+            font-weight: 700;
+        }
+
+        .brand p {
+            font-size: 12px;
+            color: #9ca3af;
+            margin-top: 3px;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .live-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+
+            font-size: 13px;
+            color: #d1d5db;
+        }
+
+        .live-dot {
+            width: 9px;
+            height: 9px;
+
+            background: #22c55e;
+
+            border-radius: 50%;
+
+            box-shadow: 0 0 10px #22c55e;
+        }
+
+        .logout {
+            background: #374151;
+            color: white;
+
+            padding: 9px 16px;
+
+            border-radius: 8px;
+
+            font-size: 13px;
+
+            transition: 0.2s;
+        }
+
+        .logout:hover {
+            background: #4b5563;
+        }
+
+
+        /* =====================================================
+           TOP PAGE NAVIGATION
+        ===================================================== */
+
+        .page-nav {
+            background: white;
+
+            border-bottom: 1px solid #e5e7eb;
+
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.03);
+        }
+
+        .page-nav-inner {
+            width: 90%;
+            max-width: 1400px;
+
+            margin: auto;
+
+            display: flex;
+            align-items: center;
+
+            gap: 5px;
+        }
+
+        .nav-item {
+            position: relative;
+
+            display: flex;
+            align-items: center;
+
+            gap: 8px;
+
+            padding: 15px 22px;
+
+            color: #64748b;
+
+            font-size: 13px;
+            font-weight: 600;
+
+            transition: 0.2s;
+        }
+
+        .nav-item:hover {
+            color: #2563eb;
+
+            background: #f8fafc;
+        }
+
+        .nav-item.active {
+            color: #2563eb;
+        }
+
+        .nav-item.active::after {
+            content: "";
+
+            position: absolute;
+
+            bottom: 0;
+
+            left: 18px;
+            right: 18px;
+
+            height: 3px;
+
+            background: #2563eb;
+
+            border-radius: 3px 3px 0 0;
+        }
+
+        .nav-item span {
+            font-size: 15px;
+        }
+
+
+        /* =====================================================
+           MAIN
+        ===================================================== */
+
+        .container {
+            width: 90%;
+            max-width: 1400px;
+
+            margin: auto;
+
+            padding: 35px 0 50px;
+        }
+
+
+        /* =====================================================
+           PAGE TITLE
+        ===================================================== */
+
+        .welcome {
+            display: flex;
+
+            justify-content: space-between;
+            align-items: flex-end;
+
+            margin-bottom: 28px;
+        }
+
+        .welcome h2 {
+            font-size: 30px;
+            font-weight: 700;
+        }
+
+        .welcome p {
+            color: #6b7280;
+
+            margin-top: 6px;
+
+            font-size: 14px;
+        }
+
+        .date-time {
+            text-align: right;
+        }
+
+        .date-time .time {
+            font-size: 23px;
+            font-weight: 700;
+        }
+
+        .date-time .date {
+            color: #6b7280;
+
+            font-size: 13px;
+
+            margin-top: 3px;
+        }
+
+
+        /* =====================================================
+           STAT CARDS
+        ===================================================== */
+
+        .stats {
+            display: grid;
+
+            grid-template-columns: repeat(4, 1fr);
+
+            gap: 18px;
+
+            margin-bottom: 25px;
+        }
+
+        .stat-card {
+            background: white;
+
+            border-radius: 14px;
+
+            padding: 22px;
+
+            border: 1px solid #e5e7eb;
+
+            display: flex;
+
+            align-items: center;
+
+            justify-content: space-between;
+        }
+
+        .stat-info span {
+            display: block;
+
+            color: #6b7280;
+
+            font-size: 13px;
+
+            margin-bottom: 7px;
+        }
+
+        .stat-info strong {
+            font-size: 30px;
+
+            font-weight: 700;
+        }
+
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+
+            border-radius: 12px;
+
+            display: flex;
+
+            align-items: center;
+            justify-content: center;
+
+            font-size: 22px;
+        }
+
+        .blue {
+            background: #dbeafe;
+            color: #2563eb;
+        }
+
+        .green {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+
+        .red {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+
+        .orange {
+            background: #ffedd5;
+            color: #ea580c;
+        }
+
+
+        /* =====================================================
+           MAIN DASHBOARD GRID
+        ===================================================== */
+
+        .dashboard-grid {
+            display: grid;
+
+            grid-template-columns: 1.5fr 1fr;
+
+            gap: 22px;
+
+            margin-bottom: 22px;
+        }
+
+        .card {
+            background: white;
+
+            border-radius: 16px;
+
+            border: 1px solid #e5e7eb;
+
+            padding: 25px;
+        }
+
+        .card-header {
+            display: flex;
+
+            justify-content: space-between;
+
+            align-items: center;
+
+            margin-bottom: 22px;
+        }
+
+        .card-title {
+            font-size: 18px;
+
+            font-weight: 700;
+        }
+
+        .card-subtitle {
+            font-size: 12px;
+
+            color: #9ca3af;
+
+            margin-top: 4px;
+        }
+
+
+        /* =====================================================
+           PARKING MAP
+        ===================================================== */
+
+        .parking-map {
+            display: grid;
+
+            grid-template-columns: repeat(5, 1fr);
+
+            gap: 14px;
+        }
+
+        .slot {
+            min-height: 125px;
+
+            border-radius: 13px;
+
+            padding: 14px;
+
+            display: flex;
+
+            flex-direction: column;
+
+            justify-content: space-between;
+
+            border: 2px solid transparent;
+
+            transition: 0.2s;
+        }
+
+        .slot:hover {
+            transform: translateY(-2px);
+        }
+
+        .slot.available {
+            background: #f0fdf4;
+
+            border-color: #bbf7d0;
+        }
+
+        .slot.occupied {
+            background: #fef2f2;
+
+            border-color: #fecaca;
+        }
+
+        .slot.reserved {
+            background: #fff7ed;
+
+            border-color: #fed7aa;
+        }
+
+        .slot-top {
+            display: flex;
+
+            justify-content: space-between;
+
+            align-items: center;
+        }
+
+        .slot-number {
+            font-size: 12px;
+
+            font-weight: 700;
+
+            color: #4b5563;
+        }
+
+        .slot-status {
+            font-size: 9px;
+
+            font-weight: 700;
+
+            padding: 4px 7px;
+
+            border-radius: 20px;
+
+            text-transform: uppercase;
+        }
+
+        .available .slot-status {
+            background: #dcfce7;
+
+            color: #15803d;
+        }
+
+        .occupied .slot-status {
+            background: #fee2e2;
+
+            color: #b91c1c;
+        }
+
+        .reserved .slot-status {
+            background: #ffedd5;
+
+            color: #c2410c;
+        }
+
+        .car-icon {
+            font-size: 31px;
+
+            text-align: center;
+
+            margin: 8px 0;
+        }
+
+        .vehicle {
+            font-size: 11px;
+
+            color: #6b7280;
+
+            text-align: center;
+
+            overflow: hidden;
+
+            text-overflow: ellipsis;
+        }
+
+        .reserve-button {
+            display: block;
+
+            background: #2563eb;
+
+            color: white;
+
+            text-align: center;
+
+            padding: 6px;
+
+            border-radius: 6px;
+
+            font-size: 10px;
+
+            margin-top: 7px;
+
+            transition: 0.2s;
+        }
+
+        .reserve-button:hover {
+            background: #1d4ed8;
+        }
+
+
+        /* =====================================================
+           AI PREDICTION
+        ===================================================== */
+
+        .ai-card {
+            background: #111827;
+
+            color: white;
+
+            border-radius: 16px;
+
+            padding: 27px;
+
+            position: relative;
+
+            overflow: hidden;
+        }
+
+        .ai-card::after {
+            content: "";
+
+            position: absolute;
+
+            width: 180px;
+            height: 180px;
+
+            border: 35px solid rgba(37, 99, 235, 0.15);
+
+            border-radius: 50%;
+
+            right: -70px;
+            top: -70px;
+        }
+
+        .ai-heading {
+            display: flex;
+
+            align-items: center;
+
+            gap: 12px;
+
+            position: relative;
+
+            z-index: 1;
+        }
+
+        .ai-icon {
+            width: 43px;
+            height: 43px;
+
+            border-radius: 11px;
+
+            background: #2563eb;
+
+            display: flex;
+
+            align-items: center;
+            justify-content: center;
+
+            font-size: 20px;
+        }
+
+        .ai-heading h3 {
+            font-size: 17px;
+        }
+
+        .ai-heading p {
+            color: #9ca3af;
+
+            font-size: 11px;
+
+            margin-top: 3px;
+        }
+
+        .prediction-box {
+            text-align: center;
+
+            margin: 32px 0 25px;
+
+            position: relative;
+
+            z-index: 1;
+        }
+
+        .prediction-value {
+            font-size: 70px;
+
+            line-height: 1;
+
+            font-weight: 700;
+        }
+
+        .prediction-label {
+            color: #9ca3af;
+
+            font-size: 12px;
+
+            margin-top: 8px;
+        }
+
+        .demand {
+            display: inline-block;
+
+            margin-top: 12px;
+
+            padding: 7px 13px;
+
+            border-radius: 20px;
+
+            font-size: 11px;
+
+            font-weight: 700;
+        }
+
+        .demand.low {
+            background: #14532d;
+
+            color: #bbf7d0;
+        }
+
+        .demand.moderate {
+            background: #713f12;
+
+            color: #fde68a;
+        }
+
+        .demand.high {
+            background: #7f1d1d;
+
+            color: #fecaca;
+        }
+
+        .progress-area {
+            position: relative;
+
+            z-index: 1;
+        }
+
+        .progress-header {
+            display: flex;
+
+            justify-content: space-between;
+
+            font-size: 12px;
+
+            margin-bottom: 8px;
+        }
+
+        .progress-header span:last-child {
+            color: #93c5fd;
+
+            font-weight: 700;
+        }
+
+        .progress {
+            height: 9px;
+
+            background: #374151;
+
+            border-radius: 20px;
+
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+
+            background: #3b82f6;
+
+            border-radius: 20px;
+
+            transition: width 0.4s;
+        }
+
+        .prediction-footer {
+            display: grid;
+
+            grid-template-columns: 1fr 1fr;
+
+            gap: 12px;
+
+            margin-top: 22px;
+
+            position: relative;
+
+            z-index: 1;
+        }
+
+        .prediction-stat {
+            background: #1f2937;
+
+            padding: 14px;
+
+            border-radius: 10px;
+        }
+
+        .prediction-stat span {
+            color: #9ca3af;
+
+            font-size: 10px;
+        }
+
+        .prediction-stat strong {
+            display: block;
+
+            margin-top: 5px;
+
+            font-size: 20px;
+        }
+
+
+        /* =====================================================
+           LOWER SECTION
+        ===================================================== */
+
+        .lower-grid {
+            display: grid;
+
+            grid-template-columns: 1fr 1fr;
+
+            gap: 22px;
+        }
+
+
+        /* =====================================================
+           OCCUPANCY
+        ===================================================== */
+
+        .occupancy-number {
+            display: flex;
+
+            justify-content: space-between;
+
+            align-items: center;
+
+            margin-bottom: 15px;
+        }
+
+        .occupancy-number strong {
+            font-size: 35px;
+        }
+
+        .occupancy-number span {
+            color: #6b7280;
+
+            font-size: 13px;
+        }
+
+        .occupancy-bar {
+            width: 100%;
+
+            height: 15px;
+
+            border-radius: 20px;
+
+            background: #e5e7eb;
+
+            overflow: hidden;
+
+            display: flex;
+        }
+
+        .occupied-bar {
+            background: #ef4444;
+
+            transition: width 0.5s;
+        }
+
+        .available-bar {
+            background: #22c55e;
+
+            transition: width 0.5s;
+        }
+
+        .reserved-bar {
+            background: #f97316;
+
+            transition: width 0.5s;
+        }
+
+        .legend {
+            display: flex;
+
+            gap: 22px;
+
+            margin-top: 18px;
+
+            font-size: 12px;
+
+            color: #6b7280;
+        }
+
+        .legend-item {
+            display: flex;
+
+            align-items: center;
+
+            gap: 6px;
+        }
+
+        .legend-dot {
+            width: 9px;
+            height: 9px;
+
+            border-radius: 50%;
+        }
+
+        .dot-red {
+            background: #ef4444;
+        }
+
+        .dot-green {
+            background: #22c55e;
+        }
+
+        .dot-orange {
+            background: #f97316;
+        }
+
+
+        /* =====================================================
+           MODEL PERFORMANCE
+        ===================================================== */
+
+        .model-score {
+            display: flex;
+
+            align-items: center;
+
+            gap: 20px;
+        }
+
+        .score-circle {
+            width: 90px;
+            height: 90px;
+
+            border-radius: 50%;
+
+            border: 8px solid #dbeafe;
+
+            display: flex;
+
+            align-items: center;
+            justify-content: center;
+
+            flex-shrink: 0;
+        }
+
+        .score-circle strong {
+            font-size: 21px;
+
+            color: #2563eb;
+        }
+
+        .model-info {
+            flex: 1;
+        }
+
+        .model-info h4 {
+            font-size: 15px;
+
+            margin-bottom: 5px;
+        }
+
+        .model-info p {
+            font-size: 11px;
+
+            color: #6b7280;
+
+            line-height: 1.5;
+        }
+
+        .metrics {
+            display: grid;
+
+            grid-template-columns: repeat(2, 1fr);
+
+            gap: 10px;
+
+            margin-top: 18px;
+        }
+
+        .metric {
+            background: #f8fafc;
+
+            padding: 12px;
+
+            border-radius: 9px;
+        }
+
+        .metric span {
+            display: block;
+
+            font-size: 10px;
+
+            color: #6b7280;
+        }
+
+        .metric strong {
+            font-size: 17px;
+
+            margin-top: 3px;
+
+            display: block;
+        }
+
+
+        /* =====================================================
+           FOOTER
+        ===================================================== */
+
+        footer {
+            text-align: center;
+
+            color: #9ca3af;
+
+            font-size: 11px;
+
+            margin-top: 30px;
+        }
+
+
+        /* =====================================================
+           RESPONSIVE
+        ===================================================== */
+
+        @media (max-width: 1100px) {
+
+            .stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+
+        }
+
+
+        @media (max-width: 800px) {
+
+            .lower-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .parking-map {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .welcome {
+                flex-direction: column;
+
+                align-items: flex-start;
+
+                gap: 15px;
+            }
+
+            .date-time {
+                text-align: left;
+            }
+
+            .header-right .live-indicator {
+                display: none;
+            }
+
+        }
+
+
+        @media (max-width: 600px) {
+
+            .page-nav-inner {
+                width: 100%;
+
+                justify-content: space-around;
+            }
+
+            .nav-item {
+                padding: 13px 10px;
+
+                font-size: 11px;
+
+                gap: 5px;
+            }
+
+            .nav-item.active::after {
+                left: 8px;
+                right: 8px;
+            }
+
+        }
+
+
+        @media (max-width: 550px) {
+
+            .container {
+                width: 94%;
+            }
+
+            .header {
+                padding: 16px 3%;
+            }
+
+            .brand h1 {
+                font-size: 17px;
+            }
+
+            .brand p {
+                display: none;
+            }
+
+            .stats {
+                grid-template-columns: 1fr;
+            }
+
+            .parking-map {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            .prediction-value {
+                font-size: 55px;
+            }
+
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+
+<!-- =========================================================
+     HEADER
+========================================================= -->
+
+<header class="header">
+
+    <div class="brand">
+
+        <div class="brand-icon">
+            🅿️
+        </div>
+
+        <div>
+
+            <h1>Smart Parking</h1>
+
+            <p>
+                Intelligent Parking Management System
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="header-right">
+
+        <div class="live-indicator">
+
+            <span class="live-dot"></span>
+
+            System Online
+
+        </div>
+
+
+        <a
+            href="{{ url_for('logout') }}"
+            class="logout">
+
+            Logout
+
+        </a>
+
+    </div>
+
+</header>
+
+
+
+<!-- =========================================================
+     PAGE SWITCH NAVIGATION
+========================================================= -->
+
+<nav class="page-nav">
+
+    <div class="page-nav-inner">
+
+
+        <!-- DASHBOARD -->
+
+        <a
+            href="{{ url_for('home') }}"
+            class="nav-item active">
+
+            <span>🏠</span>
+
+            Dashboard
+
+        </a>
+
+
+        <!-- AI PREDICTION -->
+
+        <a
+            href="{{ url_for('prediction') }}"
+            class="nav-item">
+
+            <span>🤖</span>
+
+            AI Prediction
+
+        </a>
+
+
+        <!-- RESERVATIONS -->
+
+        <a
+            href="{{ url_for('reservations') }}"
+            class="nav-item">
+
+            <span>📋</span>
+
+            Reservations
+
+        </a>
+
+
+    </div>
+
+</nav>
+
+
+
+<!-- =========================================================
+     MAIN CONTENT
+========================================================= -->
+
+<main class="container">
+
+
+    <!-- =====================================================
+         WELCOME
+    ===================================================== -->
+
+    <section class="welcome">
+
+        <div>
+
+            <h2>
+                Parking Overview
+            </h2>
+
+            <p>
+                Monitor parking availability and AI-based
+                occupancy predictions.
+            </p>
+
+        </div>
+
+
+        <div class="date-time">
+
+            <div
+                class="time"
+                id="clock">
+
+                --:--:--
+
+            </div>
+
+
+            <div
+                class="date"
+                id="date">
+
+                Loading...
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+
+    <!-- =====================================================
+         STATISTICS
+    ===================================================== -->
+
+    <section class="stats">
+
+
+        <!-- TOTAL -->
+
+        <div class="stat-card">
+
+            <div class="stat-info">
+
+                <span>
+                    Total Parking Slots
+                </span>
+
+                <strong id="totalSlots">
+                    {{ total_slots }}
+                </strong>
+
+            </div>
+
+
+            <div class="stat-icon blue">
+                🅿️
+            </div>
+
+        </div>
+
+
+
+        <!-- AVAILABLE -->
+
+        <div class="stat-card">
+
+            <div class="stat-info">
+
+                <span>
+                    Available
+                </span>
+
+                <strong id="availableSlots">
+                    {{ available_slots }}
+                </strong>
+
+            </div>
+
+
+            <div class="stat-icon green">
+                ✓
+            </div>
+
+        </div>
+
+
+
+        <!-- OCCUPIED -->
+
+        <div class="stat-card">
+
+            <div class="stat-info">
+
+                <span>
+                    Occupied
+                </span>
+
+                <strong id="occupiedSlots">
+                    {{ occupied_slots }}
+                </strong>
+
+            </div>
+
+
+            <div class="stat-icon red">
+                🚗
+            </div>
+
+        </div>
+
+
+
+        <!-- RESERVED -->
+
+        <div class="stat-card">
+
+            <div class="stat-info">
+
+                <span>
+                    Reserved
+                </span>
+
+                <strong id="reservedSlots">
+                    {{ reserved_slots }}
+                </strong>
+
+            </div>
+
+
+            <div class="stat-icon orange">
+                🔒
+            </div>
+
+        </div>
+
+    </section>
+
+
+
+    <!-- =====================================================
+         PARKING + AI
+    ===================================================== -->
+
+    <section class="dashboard-grid">
+
+
+        <!-- =================================================
+             LIVE PARKING
+        ================================================= -->
+
+        <div class="card">
+
+            <div class="card-header">
+
+                <div>
+
+                    <div class="card-title">
+                        Live Parking Area
+                    </div>
+
+                    <div class="card-subtitle">
+                        Real-time status of all parking slots
+                    </div>
+
+                </div>
+
+
+                <div class="live-indicator">
+
+                    <span class="live-dot"></span>
+
+                    LIVE
+
+                </div>
+
+            </div>
+
+
+            <div
+                class="parking-map"
+                id="parkingGrid">
+
+
+                {% for slot in parking_slots %}
+
+                <div class="slot {{ slot.status }}">
+
+
+                    <div class="slot-top">
+
+                        <span class="slot-number">
+
+                            SLOT {{ slot.slot_number }}
+
+                        </span>
+
+
+                        <span class="slot-status">
+
+                            {{ slot.status }}
+
+                        </span>
+
+                    </div>
+
+
+
+                    <div class="car-icon">
+
+
+                        {% if slot.status == 'available' %}
+
+                            🅿️
+
+                        {% elif slot.status == 'occupied' %}
+
+                            🚗
+
+                        {% else %}
+
+                            🔒
+
+                        {% endif %}
+
+
+                    </div>
+
+
+
+                    <div class="vehicle">
+
+
+                        {% if slot.status == 'occupied' %}
+
+                            {{ slot.vehicle_number or 'Vehicle parked' }}
+
+                        {% elif slot.status == 'reserved' %}
+
+                            Reserved
+
+                        {% else %}
+
+                            Free parking
+
+                        {% endif %}
+
+
+                    </div>
+
+
+
+                    {% if slot.status == 'available' %}
+
+                    <a
+                        href="{{ url_for('reserve', slot_number=slot.slot_number) }}"
+                        class="reserve-button">
+
+                        Reserve & Get QR
+
+                    </a>
+
+                    {% endif %}
+
+
+                </div>
+
+                {% endfor %}
+
+
+            </div>
+
+        </div>
+
+
+
+        <!-- =================================================
+             AI PREDICTION
+        ================================================= -->
+
+        <div class="ai-card">
+
+
+            <div class="ai-heading">
+
+
+                <div class="ai-icon">
+                    🤖
+                </div>
+
+
+                <div>
+
+                    <h3>
+                        AI Occupancy Prediction
+                    </h3>
+
+                    <p>
+                        Random Forest prediction model
+                    </p>
+
+                </div>
+
+
+            </div>
+
+
+
+            <div class="prediction-box">
+
+
+                <div
+                    class="prediction-value"
+                    id="predictionNumber">
+
+                    {{ predicted_occupancy }}
+
+                </div>
+
+
+                <div class="prediction-label">
+
+                    Predicted occupied slots
+
+                </div>
+
+
+
+                {% if prediction_status == "Low" %}
+
+                    <div
+                        class="demand low"
+                        id="predictionStatus">
+
+                        LOW DEMAND
+
+                    </div>
+
+
+                {% elif prediction_status == "Moderate" %}
+
+                    <div
+                        class="demand moderate"
+                        id="predictionStatus">
+
+                        MODERATE DEMAND
+
+                    </div>
+
+
+                {% else %}
+
+                    <div
+                        class="demand high"
+                        id="predictionStatus">
+
+                        HIGH DEMAND
+
+                    </div>
+
+                {% endif %}
+
+
+            </div>
+
+
+
+            <!-- PROGRESS -->
+
+            <div class="progress-area">
+
+
+                <div class="progress-header">
+
+                    <span>
+                        Expected Occupancy
+                    </span>
+
+
+                    <span id="predictionPercentage">
+
+                        {{ predicted_percentage }}%
+
+                    </span>
+
+                </div>
+
+
+
+                <div class="progress">
+
+
+                    <div
+                        class="progress-bar"
+                        id="predictionProgress"
+                        style="width: {{ predicted_percentage }}%;">
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+
+            <!-- AI STATS -->
+
+            <div class="prediction-footer">
+
+
+                <div class="prediction-stat">
+
+                    <span>
+                        Expected Available
+                    </span>
+
+                    <strong id="predictedAvailable">
+
+                        {{ predicted_available }}
+
+                    </strong>
+
+                </div>
+
+
+
+                <div class="prediction-stat">
+
+                    <span>
+                        Parking Capacity
+                    </span>
+
+                    <strong>
+
+                        {{ total_slots }}
+
+                    </strong>
+
+                </div>
+
+
+            </div>
+
+
+        </div>
+
+
+    </section>
+
+
+
+    <!-- =====================================================
+         LOWER INFORMATION
+    ===================================================== -->
+
+    <section class="lower-grid">
+
+
+        <!-- =================================================
+             CURRENT OCCUPANCY
+        ================================================= -->
+
+        <div class="card">
+
+
+            <div class="card-header">
+
+                <div>
+
+                    <div class="card-title">
+                        Current Occupancy
+                    </div>
+
+                    <div class="card-subtitle">
+                        Live parking utilization
+                    </div>
+
+                </div>
+
+            </div>
+
+
+
+            <div class="occupancy-number">
+
+
+                <strong id="occupancyPercent">
+
+                    {{
+                        ((occupied_slots / total_slots) * 100)
+                        | round(1)
+                        if total_slots
+                        else 0
+                    }}%
+
+                </strong>
+
+
+                <span>
+                    of parking capacity used
+                </span>
+
+
+            </div>
+
+
+
+            <div class="occupancy-bar">
+
+
+                <div
+                    class="occupied-bar"
+                    id="occupiedBar"
+                    style="width:
+                    {{
+                        (occupied_slots / total_slots * 100)
+                        if total_slots
+                        else 0
+                    }}%;">
+
+                </div>
+
+
+                <div
+                    class="available-bar"
+                    id="availableBar"
+                    style="width:
+                    {{
+                        (available_slots / total_slots * 100)
+                        if total_slots
+                        else 0
+                    }}%;">
+
+                </div>
+
+
+                <div
+                    class="reserved-bar"
+                    id="reservedBar"
+                    style="width:
+                    {{
+                        (reserved_slots / total_slots * 100)
+                        if total_slots
+                        else 0
+                    }}%;">
+
+                </div>
+
+
+            </div>
+
+
+
+            <div class="legend">
+
+
+                <div class="legend-item">
+
+                    <span class="legend-dot dot-red"></span>
+
+                    Occupied
+
+                </div>
+
+
+                <div class="legend-item">
+
+                    <span class="legend-dot dot-green"></span>
+
+                    Available
+
+                </div>
+
+
+                <div class="legend-item">
+
+                    <span class="legend-dot dot-orange"></span>
+
+                    Reserved
+
+                </div>
+
+
+            </div>
+
+
+        </div>
+
+
+
+        <!-- =================================================
+             MODEL PERFORMANCE
+        ================================================= -->
+
+        <div class="card">
+
+
+            <div class="card-header">
+
+                <div>
+
+                    <div class="card-title">
+                        AI Model Performance
+                    </div>
+
+                    <div class="card-subtitle">
+                        Current prediction model evaluation
+                    </div>
+
+                </div>
+
+            </div>
+
+
+
+            <div class="model-score">
+
+
+                <div class="score-circle">
+
+                    <strong>
+
+                        {{
+                            (model_r2 * 100)
+                            | round(1)
+                        }}%
+
+                    </strong>
+
+                </div>
+
+
+
+                <div class="model-info">
+
+                    <h4>
+                        Random Forest Regressor
+                    </h4>
+
+                    <p>
+
+                        The model analyzes historical parking
+                        patterns, time-based features and
+                        occupancy trends.
+
+                    </p>
+
+                </div>
+
+
+            </div>
+
+
+
+            <div class="metrics">
+
+
+                <div class="metric">
+
+                    <span>
+                        R² Score
+                    </span>
+
+                    <strong>
+
+                        {{
+                            (model_r2 * 100)
+                            | round(1)
+                        }}%
+
+                    </strong>
+
+                </div>
+
+
+
+                <div class="metric">
+
+                    <span>
+                        MAE
+                    </span>
+
+                    <strong>
+
+                        {{ model_mae | round(2) }}
+
+                    </strong>
+
+                </div>
+
+
+
+                <div class="metric">
+
+                    <span>
+                        RMSE
+                    </span>
+
+                    <strong>
+
+                        {{ model_rmse | round(2) }}
+
+                    </strong>
+
+                </div>
+
+
+
+                <div class="metric">
+
+                    <span>
+                        Capacity
+                    </span>
+
+                    <strong>
+
+                        {{ total_slots }} Slots
+
+                    </strong>
+
+                </div>
+
+
+            </div>
+
+
+        </div>
+
+
+    </section>
+
+
+
+
+    <!-- =====================================================
+         QR PARKING PASS
+    ===================================================== -->
+
+    <section class="card" style="margin-top: 22px; text-align: center;">
+
+        <div class="card-title">
+            📱 QR Parking Pass
+        </div>
+
+        <div class="card-subtitle" style="margin-top: 7px;">
+            Reserve an available slot and receive a unique QR booking pass
+            for parking-entry verification.
+        </div>
+
+    </section>
+
+    <!-- =====================================================
+         FOOTER
+    ===================================================== -->
+
+    <footer>
+
+        Smart Parking Management System
+        • AI Powered Parking Prediction
+
+    </footer>
+
+
+</main>
+
+
+
+<!-- =========================================================
+     JAVASCRIPT
+========================================================= -->
+
+<script>
+
+
+/* =========================================================
+   CLOCK
+========================================================= */
+
+function updateClock() {
+
+    const now = new Date();
+
+
+    let hours = now.getHours();
+
+    const minutes =
+        String(now.getMinutes()).padStart(2, "0");
+
+    const seconds =
+        String(now.getSeconds()).padStart(2, "0");
+
+
+    const ampm =
+        hours >= 12 ? "PM" : "AM";
+
+
+    hours = hours % 12;
+
+    hours = hours ? hours : 12;
+
+    hours =
+        String(hours).padStart(2, "0");
+
+
+    document.getElementById("clock").textContent =
+        `${hours}:${minutes}:${seconds} ${ampm}`;
+
+
+    const dateOptions = {
+
+        weekday: "long",
+
+        year: "numeric",
+
+        month: "long",
+
+        day: "numeric"
+
+    };
+
+
+    document.getElementById("date").textContent =
+        now.toLocaleDateString(
+            "en-IN",
+            dateOptions
+        );
+
+}
+
+
+updateClock();
+
+
+setInterval(
+    updateClock,
+    1000
+);
+
+
+
+/* =========================================================
+   UPDATE PARKING STATUS
+========================================================= */
+
+async function updateParkingStatus() {
+
+    try {
+
+        const response =
+            await fetch("/api/parking-status");
+
+
+        if (!response.ok) {
+
+            throw new Error(
+                "Failed to fetch parking status"
+            );
+
+        }
+
+
+        const data =
+            await response.json();
+
+
+
+        /* ================================================
+           COUNTERS
+        ================================================= */
+
+        if (data.total_slots !== undefined) {
+
+            document.getElementById(
+                "totalSlots"
+            ).textContent =
+                data.total_slots;
+
+        }
+
+
+        if (data.available_slots !== undefined) {
+
+            document.getElementById(
+                "availableSlots"
+            ).textContent =
+                data.available_slots;
+
+        }
+
+
+        if (data.occupied_slots !== undefined) {
+
+            document.getElementById(
+                "occupiedSlots"
+            ).textContent =
+                data.occupied_slots;
+
+        }
+
+
+        if (data.reserved_slots !== undefined) {
+
+            document.getElementById(
+                "reservedSlots"
+            ).textContent =
+                data.reserved_slots;
+
+        }
+
+
+
+        /* ================================================
+           OCCUPANCY
+        ================================================= */
+
+        const total =
+            data.total_slots ?? {{ total_slots }};
+
+
+        const occupied =
+            data.occupied_slots ?? 0;
+
+
+        const available =
+            data.available_slots ?? 0;
+
+
+        const reserved =
+            data.reserved_slots ?? 0;
+
+
+
+        if (total > 0) {
+
+
+            const occupiedPercent =
+                (occupied / total) * 100;
+
+
+            const availablePercent =
+                (available / total) * 100;
+
+
+            const reservedPercent =
+                (reserved / total) * 100;
+
+
+
+            document.getElementById(
+                "occupiedBar"
+            ).style.width =
+                occupiedPercent + "%";
+
+
+            document.getElementById(
+                "availableBar"
+            ).style.width =
+                availablePercent + "%";
+
+
+            document.getElementById(
+                "reservedBar"
+            ).style.width =
+                reservedPercent + "%";
+
+
+            document.getElementById(
+                "occupancyPercent"
+            ).textContent =
+                occupiedPercent.toFixed(1) + "%";
+
+        }
+
+
+
+        /* ================================================
+           PARKING GRID
+        ================================================= */
+
+        if (data.predicted_available !== undefined) {
+
+            const predictedAvailableElement =
+                document.getElementById(
+                    "predictedAvailable"
+                );
+
+            if (predictedAvailableElement) {
+                predictedAvailableElement.textContent =
+                    data.predicted_available;
+            }
+
+        }
+
+
+        if (data.slots) {
+
+            updateParkingGrid(
+                data.slots
+            );
+
+        }
+
+
+    }
+
+    catch (error) {
+
+        console.error(
+            "Parking status error:",
+            error
+        );
+
+    }
+
+}
+
+
+
+/* =========================================================
+   UPDATE PARKING GRID
+========================================================= */
+
+function updateParkingGrid(slots) {
+
+
+    const grid =
+        document.getElementById(
+            "parkingGrid"
+        );
+
+
+    if (
+        !grid ||
+        !Array.isArray(slots)
+    ) {
+
+        return;
+
+    }
+
+
+    grid.innerHTML = "";
+
+
+
+    slots.forEach(function(slot) {
+
+
+        const status =
+            slot.status || "available";
+
+
+        let icon =
+            "🅿️";
+
+
+        let vehicleText =
+            "Free parking";
+
+
+
+        if (status === "occupied") {
+
+            icon =
+                "🚗";
+
+
+            vehicleText =
+                slot.vehicle_number ||
+                "Vehicle parked";
+
+        }
+
+
+        else if (status === "reserved") {
+
+            icon =
+                "🔒";
+
+
+            vehicleText =
+                "Reserved";
+
+        }
+
+
+
+        let reserveButton =
+            "";
+
+
+
+        if (status === "available") {
+
+            reserveButton = `
+
+                <a
+                    href="/reserve/${slot.slot_number}"
+                    class="reserve-button">
+
+                    Reserve & Get QR
+
+                </a>
+
+            `;
+
+        }
+
+
+
+        const slotElement =
+            document.createElement(
+                "div"
+            );
+
+
+        slotElement.className =
+            `slot ${status}`;
+
+
+
+        slotElement.innerHTML = `
+
+            <div class="slot-top">
+
+                <span class="slot-number">
+
+                    SLOT ${slot.slot_number}
+
+                </span>
+
+
+                <span class="slot-status">
+
+                    ${status}
+
+                </span>
+
+            </div>
+
+
+            <div class="car-icon">
+
+                ${icon}
+
+            </div>
+
+
+            <div class="vehicle">
+
+                ${vehicleText}
+
+            </div>
+
+
+            ${reserveButton}
+
+        `;
+
+
+
+        grid.appendChild(
+            slotElement
+        );
+
+
+    });
+
+}
+
+
+
+/* =========================================================
+   INITIAL LOAD
+========================================================= */
+
+updateParkingStatus();
+
+
+
+/* =========================================================
+   REFRESH EVERY 5 SECONDS
+========================================================= */
+
+setInterval(
+    updateParkingStatus,
+    5000
+);
+
+
+</script>
+
+
+</body>
+
+</html>

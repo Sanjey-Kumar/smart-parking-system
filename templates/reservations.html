@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Reservations | Smart Parking</title>
+
+<style>
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    :root {
+        --primary: #2563eb;
+        --primary-dark: #1d4ed8;
+
+        --background: #f5f7fb;
+        --card: #ffffff;
+
+        --text: #172033;
+        --muted: #6b7280;
+
+        --border: #e5e7eb;
+
+        --green: #16a34a;
+        --green-bg: #ecfdf5;
+
+        --yellow: #d97706;
+        --yellow-bg: #fff7ed;
+
+        --red: #dc2626;
+        --red-bg: #fef2f2;
+    }
+
+    body {
+        font-family:
+            "Segoe UI",
+            Arial,
+            sans-serif;
+
+        background: var(--background);
+        color: var(--text);
+        min-height: 100vh;
+    }
+
+    /* =========================================================
+       TOP HEADER
+    ========================================================= */
+
+    .top-header {
+        height: 68px;
+        background: #172033;
+
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+
+        padding: 0 42px;
+        color: white;
+    }
+
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+    }
+
+    .brand-icon {
+        width: 38px;
+        height: 38px;
+
+        border-radius: 9px;
+        background: var(--primary);
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        color: white;
+        font-size: 18px;
+        font-weight: 700;
+    }
+
+    .brand-name {
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+    }
+
+    .brand-name span {
+        color: #60a5fa;
+    }
+
+    .brand-subtitle {
+        font-size: 10px;
+        color: #9ca3af;
+        margin-top: 1px;
+    }
+
+    .header-right {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+    }
+
+    .system-status {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+
+        font-size: 11px;
+        color: #d1d5db;
+    }
+
+    .status-dot {
+        width: 7px;
+        height: 7px;
+
+        border-radius: 50%;
+        background: #22c55e;
+
+        box-shadow:
+            0 0 0 3px rgba(34,197,94,0.12);
+    }
+
+    .logout {
+        text-decoration: none;
+
+        color: #fca5a5;
+
+        font-size: 11px;
+        font-weight: 600;
+
+        padding: 7px 11px;
+        border-radius: 6px;
+
+        transition: 0.2s;
+    }
+
+    .logout:hover {
+        background: rgba(255,255,255,0.08);
+        color: #fecaca;
+    }
+
+    /* =========================================================
+       NAVIGATION
+    ========================================================= */
+
+    .page-nav {
+        height: 55px;
+
+        background: white;
+        border-bottom: 1px solid var(--border);
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        gap: 8px;
+
+        position: sticky;
+        top: 0;
+
+        z-index: 90;
+    }
+
+    .nav-item {
+        text-decoration: none;
+
+        color: #6b7280;
+
+        font-size: 12px;
+        font-weight: 600;
+
+        padding: 9px 16px;
+        border-radius: 7px;
+
+        transition: all 0.2s;
+
+        display: flex;
+        align-items: center;
+        gap: 7px;
+    }
+
+    .nav-item:hover {
+        background: #f3f4f6;
+        color: var(--primary);
+    }
+
+    .nav-item.active {
+        color: var(--primary);
+        background: #eff6ff;
+    }
+
+    .nav-icon {
+        font-size: 13px;
+    }
+
+    /* =========================================================
+       MAIN CONTAINER
+    ========================================================= */
+
+    .container {
+        width: 100%;
+        max-width: 1450px;
+
+        margin: auto;
+
+        padding:
+            30px
+            35px
+            45px;
+    }
+
+    /* =========================================================
+       PAGE HEADER
+    ========================================================= */
+
+    .page-header {
+        display: flex;
+
+        justify-content: space-between;
+        align-items: center;
+
+        margin-bottom: 25px;
+    }
+
+    .page-title h1 {
+        font-size: 27px;
+        font-weight: 700;
+
+        letter-spacing: -0.6px;
+    }
+
+    .page-title p {
+        color: var(--muted);
+
+        font-size: 13px;
+
+        margin-top: 6px;
+    }
+
+    .operating-status {
+        background: var(--green-bg);
+
+        border: 1px solid #bbf7d0;
+
+        color: #166534;
+
+        padding: 9px 14px;
+
+        border-radius: 8px;
+
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    /* =========================================================
+       SECTION
+    ========================================================= */
+
+    .section {
+        margin-top: 25px;
+    }
+
+    .section-title {
+        display: flex;
+
+        align-items: center;
+        justify-content: space-between;
+
+        margin-bottom: 13px;
+    }
+
+    .section-title h2 {
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    .section-title span {
+        color: #9ca3af;
+        font-size: 10px;
+    }
+
+    /* =========================================================
+       SUMMARY
+    ========================================================= */
+
+    .summary-grid {
+        display: grid;
+
+        grid-template-columns:
+            repeat(3, 1fr);
+
+        gap: 15px;
+    }
+
+    .summary-card {
+        background: white;
+
+        border: 1px solid var(--border);
+
+        border-radius: 11px;
+
+        padding: 19px;
+
+        position: relative;
+
+        overflow: hidden;
+    }
+
+    .summary-card::before {
+        content: "";
+
+        position: absolute;
+
+        left: 0;
+        top: 0;
+        bottom: 0;
+
+        width: 3px;
+
+        background: var(--primary);
+    }
+
+    .summary-label {
+        color: var(--muted);
+
+        font-size: 10px;
+        font-weight: 700;
+
+        text-transform: uppercase;
+    }
+
+    .summary-value {
+        font-size: 25px;
+        font-weight: 700;
+
+        margin-top: 8px;
+    }
+
+    .summary-description {
+        color: #9ca3af;
+
+        font-size: 10px;
+
+        margin-top: 5px;
+    }
+
+    .summary-active {
+        color: var(--green);
+    }
+
+    /* =========================================================
+       FLASH MESSAGES
+    ========================================================= */
+
+    .alert {
+        padding: 13px 16px;
+
+        border-radius: 8px;
+
+        margin-bottom: 20px;
+
+        font-size: 12px;
+
+        border: 1px solid;
+    }
+
+    .alert-success {
+        background: var(--green-bg);
+        border-color: #bbf7d0;
+        color: #166534;
+    }
+
+    .alert-warning {
+        background: var(--yellow-bg);
+        border-color: #fed7aa;
+        color: #b45309;
+    }
+
+    .alert-error {
+        background: var(--red-bg);
+        border-color: #fecaca;
+        color: #b91c1c;
+    }
+
+    /* =========================================================
+       TABLE
+    ========================================================= */
+
+    .table-card {
+        background: white;
+
+        border: 1px solid var(--border);
+
+        border-radius: 11px;
+
+        overflow: hidden;
+    }
+
+    .table-header {
+        padding: 20px;
+
+        display: flex;
+
+        align-items: center;
+        justify-content: space-between;
+
+        border-bottom: 1px solid var(--border);
+    }
+
+    .table-header h2 {
+        font-size: 15px;
+    }
+
+    .table-header p {
+        color: #9ca3af;
+
+        font-size: 10px;
+
+        margin-top: 4px;
+    }
+
+    .reservation-count {
+        background: #f3f4f6;
+
+        color: #6b7280;
+
+        padding: 6px 9px;
+
+        border-radius: 6px;
+
+        font-size: 9px;
+
+        font-weight: 700;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    th {
+        background: #f9fafb;
+
+        color: #6b7280;
+
+        font-size: 9px;
+        font-weight: 700;
+
+        text-transform: uppercase;
+
+        padding: 12px 18px;
+
+        text-align: left;
+
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 14px 18px;
+
+        border-top: 1px solid #f1f3f6;
+
+        font-size: 12px;
+
+        white-space: nowrap;
+    }
+
+    tr:hover td {
+        background: #fafbfc;
+    }
+
+    /* =========================================================
+       SLOT
+    ========================================================= */
+
+    .slot-number {
+        display: inline-flex;
+
+        align-items: center;
+        justify-content: center;
+
+        min-width: 42px;
+        height: 30px;
+
+        padding: 0 9px;
+
+        background: #eff6ff;
+
+        color: var(--primary);
+
+        border-radius: 6px;
+
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    /* =========================================================
+       VEHICLE
+    ========================================================= */
+
+    .vehicle-number {
+        font-weight: 700;
+        color: var(--text);
+    }
+
+    /* =========================================================
+       USER
+    ========================================================= */
+
+    .reserved-user {
+        color: #4b5563;
+    }
+
+    /* =========================================================
+       STATUS
+    ========================================================= */
+
+    .status {
+        display: inline-flex;
+
+        align-items: center;
+
+        gap: 5px;
+
+        padding: 5px 9px;
+
+        border-radius: 20px;
+
+        font-size: 9px;
+        font-weight: 700;
+
+        text-transform: uppercase;
+    }
+
+    .status::before {
+        content: "";
+
+        width: 5px;
+        height: 5px;
+
+        border-radius: 50%;
+    }
+
+    .status-active {
+        background: var(--green-bg);
+        color: #15803d;
+    }
+
+    .status-active::before {
+        background: #22c55e;
+    }
+
+    .status-cancelled {
+        background: var(--red-bg);
+        color: #b91c1c;
+    }
+
+    .status-cancelled::before {
+        background: #ef4444;
+    }
+
+    /* =========================================================
+       CANCEL BUTTON
+    ========================================================= */
+
+    .cancel-btn {
+        display: inline-flex;
+
+        align-items: center;
+        justify-content: center;
+
+        padding: 7px 11px;
+
+        border-radius: 6px;
+
+        border: 1px solid #fecaca;
+
+        background: #fffafa;
+
+        color: #dc2626;
+
+        text-decoration: none;
+
+        font-family: inherit;
+
+        font-size: 10px;
+        font-weight: 700;
+
+        cursor: pointer;
+
+        transition: all 0.2s;
+    }
+
+    .cancel-btn:hover {
+        background: #fef2f2;
+
+        border-color: #fca5a5;
+
+        transform: translateY(-1px);
+    }
+
+    /* =========================================================
+       QR PASS BUTTON
+    ========================================================= */
+
+    .qr-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 7px 11px;
+        border-radius: 6px;
+        border: 1px solid #bfdbfe;
+        background: #eff6ff;
+        color: #2563eb;
+        text-decoration: none;
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s;
+        white-space: nowrap;
+    }
+
+    .qr-btn:hover {
+        background: #dbeafe;
+        border-color: #93c5fd;
+        transform: translateY(-1px);
+    }
+
+
+    /* =========================================================
+       EMPTY STATE
+    ========================================================= */
+
+    .empty-state {
+        padding: 65px 20px;
+
+        text-align: center;
+    }
+
+    .empty-icon {
+        width: 55px;
+        height: 55px;
+
+        margin: 0 auto 15px;
+
+        border-radius: 12px;
+
+        background: #eff6ff;
+
+        color: var(--primary);
+
+        display: flex;
+
+        align-items: center;
+        justify-content: center;
+
+        font-size: 24px;
+    }
+
+    .empty-state h3 {
+        font-size: 15px;
+
+        margin-bottom: 6px;
+    }
+
+    .empty-state p {
+        color: var(--muted);
+
+        font-size: 11px;
+
+        line-height: 1.6;
+    }
+
+    .dashboard-link {
+        display: inline-flex;
+
+        margin-top: 15px;
+
+        padding: 9px 14px;
+
+        border-radius: 7px;
+
+        background: var(--primary);
+
+        color: white;
+
+        text-decoration: none;
+
+        font-size: 10px;
+        font-weight: 700;
+
+        transition: 0.2s;
+    }
+
+    .dashboard-link:hover {
+        background: var(--primary-dark);
+
+        transform: translateY(-1px);
+    }
+
+    /* =========================================================
+       FOOTER
+    ========================================================= */
+
+    footer {
+        text-align: center;
+
+        color: #9ca3af;
+
+        font-size: 10px;
+
+        margin-top: 35px;
+    }
+
+    /* =========================================================
+       RESPONSIVE
+    ========================================================= */
+
+    @media (max-width: 900px) {
+
+        .summary-grid {
+            grid-template-columns:
+                repeat(2, 1fr);
+        }
+    }
+
+    @media (max-width: 750px) {
+
+        .top-header {
+            padding: 0 18px;
+        }
+
+        .brand-subtitle {
+            display: none;
+        }
+
+        .system-status {
+            display: none;
+        }
+
+        .page-nav {
+            gap: 3px;
+            padding: 0 8px;
+        }
+
+        .nav-item {
+            padding: 8px 9px;
+            font-size: 10px;
+        }
+
+        .container {
+            padding:
+                22px
+                16px
+                35px;
+        }
+
+        .page-header {
+            flex-direction: column;
+
+            align-items: flex-start;
+
+            gap: 15px;
+        }
+
+        .summary-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .table-header {
+            align-items: flex-start;
+
+            gap: 12px;
+        }
+    }
+
+    @media (max-width: 500px) {
+
+        .top-header {
+            height: 60px;
+        }
+
+        .brand-name {
+            font-size: 17px;
+        }
+
+        .page-title h1 {
+            font-size: 23px;
+        }
+
+        .page-nav {
+            height: 50px;
+        }
+
+        .nav-item {
+            font-size: 9px;
+
+            padding: 7px 6px;
+        }
+
+        .nav-icon {
+            display: none;
+        }
+
+        .operating-status {
+            font-size: 10px;
+        }
+    }
+
+</style>
+
+</head>
+
+<body>
+
+<!-- =========================================================
+     TOP HEADER
+========================================================= -->
+
+<header class="top-header">
+
+<div class="brand">
+
+    <div class="brand-icon">
+        P
+    </div>
+
+    <div>
+
+        <div class="brand-name">
+            Smart<span>Parking</span>
+        </div>
+
+        <div class="brand-subtitle">
+            Intelligent Parking Management
+        </div>
+
+    </div>
+
+</div>
+
+
+<div class="header-right">
+
+    <div class="system-status">
+
+        <span class="status-dot"></span>
+
+        AI System Online
+
+    </div>
+
+
+    <a
+        href="{{ url_for('logout') }}"
+        class="logout"
+    >
+        Logout
+    </a>
+
+</div>
+
+</header>
+
+
+<!-- =========================================================
+     NAVIGATION
+========================================================= -->
+
+<nav class="page-nav">
+
+<a
+    href="{{ url_for('home') }}"
+    class="nav-item"
+>
+    <span class="nav-icon">🏠</span>
+    Dashboard
+</a>
+
+
+<a
+    href="{{ url_for('prediction') }}"
+    class="nav-item"
+>
+    <span class="nav-icon">🤖</span>
+    AI Prediction
+</a>
+
+
+<a
+    href="{{ url_for('reservations') }}"
+    class="nav-item active"
+>
+    <span class="nav-icon">📋</span>
+    Reservations
+</a>
+
+</nav>
+
+
+<!-- =========================================================
+     MAIN
+========================================================= -->
+
+<main class="container">
+
+
+<!-- =====================================================
+     PAGE HEADER
+====================================================== -->
+
+<div class="page-header">
+
+    <div class="page-title">
+
+        <h1>
+            Parking Reservations
+        </h1>
+
+        <p>
+            Manage and monitor your reserved parking slots.
+        </p>
+
+    </div>
+
+
+    <div class="operating-status">
+
+        ● Reservation System Active
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     FLASH MESSAGES
+====================================================== -->
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+
+    {% if messages %}
+
+        {% for category, message in messages %}
+
+            <div class="alert
+                {% if category == 'success' %}
+                    alert-success
+                {% elif category == 'warning' %}
+                    alert-warning
+                {% else %}
+                    alert-error
+                {% endif %}
+            ">
+
+                {% if category == 'success' %}
+                    ✓
+                {% elif category == 'warning' %}
+                    ⚠
+                {% else %}
+                    ✕
+                {% endif %}
+
+                {{ message }}
+
+            </div>
+
+        {% endfor %}
+
+    {% endif %}
+
+{% endwith %}
+
+
+<!-- =====================================================
+     RESERVATION OVERVIEW
+====================================================== -->
+
+<section class="section">
+
+    <div class="section-title">
+
+        <h2>
+            Reservation Overview
+        </h2>
+
+        <span>
+            Current reservation status
+        </span>
+
+    </div>
+
+
+    <div class="summary-grid">
+
+
+        <div class="summary-card">
+
+            <div class="summary-label">
+                Total Reservations
+            </div>
+
+            <div class="summary-value">
+                {{ reservations|length }}
+            </div>
+
+            <div class="summary-description">
+                Registered parking reservations
+            </div>
+
+        </div>
+
+
+        <div class="summary-card">
+
+            <div class="summary-label">
+                Parking Capacity
+            </div>
+
+            <div class="summary-value">
+                {{ total_slots }}
+            </div>
+
+            <div class="summary-description">
+                Total parking slots
+            </div>
+
+        </div>
+
+
+        <div class="summary-card">
+
+            <div class="summary-label">
+                Active Reservations
+            </div>
+
+            <div class="summary-value summary-active">
+                {{ active_reservations }}
+            </div>
+
+            <div class="summary-description">
+                Currently active reservations
+            </div>
+
+        </div>
+
+
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     RESERVATION TABLE
+====================================================== -->
+
+<section class="section">
+
+    <div class="section-title">
+
+        <h2>
+            Reservation History
+        </h2>
+
+        <span>
+            All parking reservations
+        </span>
+
+    </div>
+
+
+    <div class="table-card">
+
+
+        <div class="table-header">
+
+            <div>
+
+                <h2>
+                    Reservation Details
+                </h2>
+
+                <p>
+                    View and manage your parking reservations.
+                </p>
+
+            </div>
+
+
+            <div class="reservation-count">
+
+                {{ reservations|length }} reservations
+
+            </div>
+
+        </div>
+
+
+        {% if reservations %}
+
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+
+                    <tr>
+
+                        <th>
+                            Slot
+                        </th>
+
+                        <th>
+                            Vehicle Number
+                        </th>
+
+                        <th>
+                            Reserved By
+                        </th>
+
+                        <th>
+                            Reserved At
+                        </th>
+
+                        <th>
+                            Status
+                        </th>
+
+                        <th>
+                            QR Pass
+                        </th>
+
+                        <th>
+                            Action
+                        </th>
+
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+                    {% for reservation in reservations %}
+
+                    <tr>
+
+
+                        <!-- SLOT -->
+
+                        <td>
+
+                            <span class="slot-number">
+
+                                {{ reservation.slot_number or '—' }}
+
+                            </span>
+
+                        </td>
+
+
+                        <!-- VEHICLE -->
+
+                        <td>
+
+                            <span class="vehicle-number">
+
+                                {{ reservation.vehicle_number or '—' }}
+
+                            </span>
+
+                        </td>
+
+
+                        <!-- CUSTOMER NAME -->
+
+                        <td>
+
+                            <span class="reserved-user">
+
+                                {{ reservation.customer_name or '—' }}
+
+                            </span>
+
+                        </td>
+
+
+                        <!-- RESERVATION TIME -->
+
+                        <td>
+
+                            {{ reservation.reservation_time or '—' }}
+
+                        </td>
+
+
+                        <!-- STATUS -->
+
+                        <td>
+
+                            {% if reservation.status|string|lower == 'active' %}
+
+                                <span class="status status-active">
+                                    Active
+                                </span>
+
+                            {% else %}
+
+                                <span class="status status-cancelled">
+                                    {{ reservation.status or 'Unknown' }}
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+
+                        <!-- QR PASS -->
+
+                        <td>
+
+                            <a
+                                href="{{ url_for('reservation_qr', reservation_id=reservation.id) }}"
+                                class="qr-btn"
+                            >
+                                📱 View QR
+                            </a>
+
+                        </td>
+
+
+                        <!-- ACTION -->
+
+                        <td>
+
+                            {% if reservation.status|string|lower == 'active' %}
+
+                                <!--
+                                    IMPORTANT:
+                                    Use POST instead of GET for cancellation.
+                                -->
+
+                                <form
+                                    method="POST"
+                                    action="{{ url_for('cancel_reservation', reservation_id=reservation.id) }}"
+                                    style="display:inline;"
+                                    onsubmit="return confirm('Are you sure you want to cancel this reservation?');"
+                                >
+
+                                    <button
+                                        type="submit"
+                                        class="cancel-btn"
+                                    >
+                                        Cancel
+                                    </button>
+
+                                </form>
+
+                            {% else %}
+
+                                <span style="
+                                    color:#9ca3af;
+                                    font-size:10px;
+                                    font-weight:600;
+                                ">
+                                    —
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+
+        {% else %}
+
+
+        <!-- =================================================
+             EMPTY STATE
+        ================================================== -->
+
+        <div class="empty-state">
+
+            <div class="empty-icon">
+                📋
+            </div>
+
+
+            <h3>
+                No Reservations Found
+            </h3>
+
+
+            <p>
+                You currently have no parking reservations.
+                <br>
+                Go to the Dashboard to reserve a parking slot.
+            </p>
+
+
+            <a
+                href="{{ url_for('home') }}"
+                class="dashboard-link"
+            >
+
+                🏠 Go to Dashboard
+
+            </a>
+
+        </div>
+
+
+        {% endif %}
+
+
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     FOOTER
+====================================================== -->
+
+<footer>
+
+    Smart Parking Management System
+    ·
+    Reservation Management
+
+</footer>
+
+
+</main>
+
+</body>
+
+</html>
