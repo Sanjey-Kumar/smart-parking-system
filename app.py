@@ -3300,11 +3300,9 @@ def reservation_qr(reservation_id):
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id
             WHERE r.id = %s
-            AND r.customer_name = %s
             """,
             (
-                reservation_id,
-                session.get("user_name", "")
+                reservation_id
             )
         )
 
