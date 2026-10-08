@@ -492,39 +492,40 @@
             </div>
 
 
-            <!-- CUSTOMER NAME -->
+            <!-- =================================================
+     CUSTOMER NAME
+================================================== -->
 
-            <div class="form-group">
+<div class="form-group">
 
-                <label for="reserved_by">
-                    Customer Name
-                </label>
+    <label for="reserved_by">
+        Customer Name
+    </label>
 
-                <div class="input-wrapper">
+    <div class="input-wrapper">
 
-                    <span class="input-icon">
-                        👤
-                    </span>
+        <span class="input-icon">
+            👤
+        </span>
 
-                    <input
-                        type="text"
-                        id="reserved_by"
-                        name="reserved_by"
-                        value="{{ session.get('user_name', '') }}"
-                        placeholder="Enter your full name"
-                        maxlength="100"
-                        autocomplete="name"
-                        required
-                    >
+        <input
+            type="text"
+            id="reserved_by"
+            name="reserved_by"
+            value="{{ request.form.get('reserved_by', user_name or '') }}"
+            placeholder="Enter your full name"
+            maxlength="100"
+            autocomplete="name"
+            required
+        >
 
-                </div>
+    </div>
 
-                <div class="form-help">
-                    Enter the name of the person making the reservation.
-                </div>
+    <div class="form-help">
+        Enter the name of the person making the reservation.
+    </div>
 
-            </div>
-
+</div>
 
             <!-- BUTTONS -->
 

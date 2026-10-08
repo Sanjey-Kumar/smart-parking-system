@@ -770,7 +770,202 @@ def logout():
         url_for("login")
     )
 
+# =========================================================
+# ENTRY / EXIT HISTORY
+# =========================================================
 
+@app.route("/entry-exit-history")
+@login_required
+def entry_exit_history():
+
+    connection = None
+    cursor = None
+
+    history_records = []
+
+    total_visits = 0
+    currently_inside = 0
+    completed_visits = 0
+
+    try:
+
+        connection = get_db_connection()
+
+        cursor = connection.cursor(
+            dictionary=True
+        )
+
+        # -------------------------------------------------
+        # GET ENTRY / EXIT HISTORY
+        # -------------------------------------------------
+
+        cursor.execute(
+            """
+            SELECT
+                pe.id,
+                pe.reservation_id,
+                pe.entry_time,
+                pe.exit_time,
+                pe.status,
+
+                r.customer_name,
+                r.vehicle_number,
+                r.status AS reservation_status,
+
+                p.slot_number
+
+            FROM parking_entries pe
+
+            LEFT JOIN reservations r
+                ON pe.reservation_id = r.id
+
+            LEFT JOIN parking_slots p
+                ON r.slot_id = p.id
+
+            ORDER BY
+                pe.id DESC
+            """
+        )
+
+        history_records = cursor.fetchall()
+
+        # -------------------------------------------------
+        # SUMMARY COUNTS
+        # -------------------------------------------------
+
+        total_visits = len(history_records)
+
+        currently_inside = sum(
+            1
+            for record in history_records
+            if str(
+                record.get("status") or ""
+            ).lower() == "inside"
+        )
+
+        completed_visits = sum(
+            1
+            for record in history_records
+            if str(
+                record.get("status") or ""
+            ).lower() == "completed"
+        )
+
+        # -------------------------------------------------
+        # CALCULATE PARKING DURATION
+        # -------------------------------------------------
+
+        for record in history_records:
+
+            entry_time = record.get(
+                "entry_time"
+            )
+
+            exit_time = record.get(
+                "exit_time"
+            )
+
+            record["duration"] = None
+
+            if entry_time:
+
+                if exit_time:
+
+                    duration = (
+                        exit_time -
+                        entry_time
+                    )
+
+                else:
+
+                    duration = (
+                        datetime.now() -
+                        entry_time
+                    )
+
+                total_seconds = int(
+                    duration.total_seconds()
+                )
+
+                if total_seconds < 0:
+                    total_seconds = 0
+
+                hours = (
+                    total_seconds // 3600
+                )
+
+                minutes = (
+                    (total_seconds % 3600)
+                    // 60
+                )
+
+                if hours > 0:
+
+                    record["duration"] = (
+                        f"{hours}h "
+                        f"{minutes}m"
+                    )
+
+                else:
+
+                    record["duration"] = (
+                        f"{minutes}m"
+                    )
+
+    except mysql.connector.Error as e:
+
+        print()
+        print(
+            "ENTRY / EXIT HISTORY DATABASE ERROR"
+        )
+        print(e)
+        print()
+
+        flash(
+            "Unable to load entry/exit history.",
+            "error"
+        )
+
+    except Exception as e:
+
+        print()
+        print(
+            "ENTRY / EXIT HISTORY ERROR"
+        )
+        print(e)
+        print()
+
+        flash(
+            "Unable to load entry/exit history.",
+            "error"
+        )
+
+    finally:
+
+        if cursor is not None:
+
+            try:
+                cursor.close()
+            except Exception:
+                pass
+
+        if connection is not None:
+
+            try:
+
+                if connection.is_connected():
+                    connection.close()
+
+            except Exception:
+                pass
+
+    return render_template(
+        "entry_exit_history.html",
+        history_records=history_records,
+        total_visits=total_visits,
+        currently_inside=currently_inside,
+        completed_visits=completed_visits
+    )
 # =========================================================
 # GET ALL HOURLY HISTORY
 # =========================================================
@@ -3377,9 +3572,11 @@ def reserve(slot_number):
             .upper()
         )
 
+        # IMPORTANT: use the name entered in the reservation form.
+        # Do NOT use the logged-in user's session name here.
         customer_name = (
-            session.get(
-                "user_name",
+            request.form.get(
+                "reserved_by",
                 ""
             )
             .strip()
@@ -3719,12 +3916,10 @@ def reservations():
             FROM reservations r
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id
-            WHERE r.customer_name = %s
             ORDER BY
                 r.reservation_time DESC,
                 r.id DESC
-            """,
-            (session.get("user_name", ""),)
+            """
         )
 
         reservations_data = cursor.fetchall()

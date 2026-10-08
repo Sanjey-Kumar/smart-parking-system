@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Entry / Exit History | Smart Parking</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f7fb;
+            color: #1f2937;
+        }
+
+        /* Header */
+        header {
+            background: #111827;
+            color: white;
+            padding: 18px 50px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+        }
+
+        .logo {
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+
+        .logo span {
+            color: #38bdf8;
+        }
+
+        nav {
+            display: flex;
+            align-items: center;
+            gap: 28px;
+        }
+
+        nav a {
+            color: #d1d5db;
+            text-decoration: none;
+            font-size: 15px;
+            font-weight: 500;
+            transition: 0.2s;
+        }
+
+        nav a:hover,
+        nav a.active {
+            color: #38bdf8;
+        }
+
+        /* Main */
+        .container {
+            width: 92%;
+            max-width: 1400px;
+            margin: 40px auto;
+        }
+
+        .page-title {
+            margin-bottom: 28px;
+        }
+
+        .page-title h1 {
+            font-size: 32px;
+            color: #111827;
+            margin-bottom: 8px;
+        }
+
+        .page-title p {
+            color: #6b7280;
+            font-size: 15px;
+        }
+
+        /* Summary cards */
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 22px;
+            margin-bottom: 30px;
+        }
+
+        .summary-card {
+            background: white;
+            border-radius: 14px;
+            padding: 25px;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.07);
+            border: 1px solid #e5e7eb;
+        }
+
+        .summary-card .label {
+            color: #6b7280;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        .summary-card .value {
+            font-size: 32px;
+            font-weight: 700;
+            color: #111827;
+        }
+
+        /* Table card */
+        .table-card {
+            background: white;
+            border-radius: 14px;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.07);
+            border: 1px solid #e5e7eb;
+            overflow: hidden;
+        }
+
+        .table-header {
+            padding: 22px 25px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .table-header h2 {
+            font-size: 20px;
+            color: #111827;
+        }
+
+        .table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 900px;
+        }
+
+        th {
+            background: #f8fafc;
+            color: #475569;
+            text-align: left;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 15px 18px;
+            border-bottom: 1px solid #e5e7eb;
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 16px 18px;
+            border-bottom: 1px solid #eef2f7;
+            color: #374151;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        tbody tr:hover {
+            background: #f8fafc;
+        }
+
+        .booking-id {
+            font-weight: 700;
+            color: #2563eb;
+        }
+
+        .slot {
+            font-weight: 600;
+            color: #111827;
+        }
+
+        /* Status */
+        .status {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: capitalize;
+        }
+
+        .status.inside {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .status.completed {
+            background: #e0e7ff;
+            color: #3730a3;
+        }
+
+        .status.default {
+            background: #f3f4f6;
+            color: #374151;
+        }
+
+        /* Empty state */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #6b7280;
+        }
+
+        .empty-state h3 {
+            color: #374151;
+            font-size: 20px;
+            margin-bottom: 8px;
+        }
+
+        .empty-state p {
+            font-size: 14px;
+        }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            header {
+                padding: 18px 25px;
+                flex-direction: column;
+                gap: 15px;
+            }
+
+            nav {
+                gap: 18px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+
+            .summary-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .container {
+                width: 94%;
+                margin-top: 30px;
+            }
+
+            .page-title h1 {
+                font-size: 27px;
+            }
+        }
+
+        @media (max-width: 600px) {
+            nav a {
+                font-size: 13px;
+            }
+
+            .summary-card .value {
+                font-size: 27px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">
+        Smart<span>Parking</span>
+    </div>
+
+    <nav>
+        <a href="{{ url_for('home') }}">Dashboard</a>
+        <a href="{{ url_for('prediction') }}">AI Prediction</a>
+        <a href="{{ url_for('reservations') }}">Reservations</a>
+        <a href="{{ url_for('entry_exit_history') }}" class="active">
+            Entry / Exit History
+        </a>
+    </nav>
+</header>
+
+
+<main class="container">
+
+    <div class="page-title">
+        <h1>Entry / Exit History</h1>
+        <p>
+            View all vehicle entry and exit activity in the parking system.
+        </p>
+    </div>
+
+
+    <!-- Summary Cards -->
+    <div class="summary-grid">
+
+        <div class="summary-card">
+            <div class="label">Total Visits</div>
+            <div class="value">
+                {{ total_visits }}
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="label">Currently Inside</div>
+            <div class="value">
+                {{ currently_inside }}
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="label">Completed Visits</div>
+            <div class="value">
+                {{ completed_visits }}
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- History Table -->
+    <div class="table-card">
+
+        <div class="table-header">
+            <h2>Parking Activity</h2>
+        </div>
+
+        {% if history_records %}
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Booking ID</th>
+                        <th>Vehicle</th>
+                        <th>Customer</th>
+                        <th>Slot</th>
+                        <th>Entry Time</th>
+                        <th>Exit Time</th>
+                        <th>Duration</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                {% for record in history_records %}
+
+                    <tr>
+
+                        <td>
+                            <span class="booking-id">
+                                SP-{{ "%05d"|format(record.get('reservation_id') or 0) }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {{ record.get('vehicle_number') or '-' }}
+                        </td>
+
+                        <td>
+                            {{ record.get('customer_name') or record.get('reserved_by') or '-' }}
+                        </td>
+
+                        <td>
+                            <span class="slot">
+                                {{ record.get('slot_number') or '-' }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {{ record.get('entry_time') or '-' }}
+                        </td>
+
+                        <td>
+                            {{ record.get('exit_time') or '-' }}
+                        </td>
+
+                        <td>
+                            {{ record.get('duration') or '-' }}
+                        </td>
+
+                        <td>
+
+                            {% set current_status = record.get('status') or '' %}
+
+                            {% if current_status == 'inside' %}
+
+                                <span class="status inside">
+                                    Inside
+                                </span>
+
+                            {% elif current_status == 'completed' %}
+
+                                <span class="status completed">
+                                    Completed
+                                </span>
+
+                            {% else %}
+
+                                <span class="status default">
+                                    {{ current_status or 'Unknown' }}
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+                    </tr>
+
+                {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        {% else %}
+
+        <div class="empty-state">
+
+            <h3>No Entry / Exit Records</h3>
+
+            <p>
+                Parking entry and exit activity will appear here after
+                vehicles use the QR entry and exit system.
+            </p>
+
+        </div>
+
+        {% endif %}
+
+    </div>
+
+</main>
+
+</body>
+</html>

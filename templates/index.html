@@ -1113,51 +1113,29 @@
 ========================================================= -->
 
 <nav class="page-nav">
-
     <div class="page-nav-inner">
 
-
-        <!-- DASHBOARD -->
-
-        <a
-            href="{{ url_for('home') }}"
-            class="nav-item active">
-
+        <a href="{{ url_for('home') }}" class="nav-item active">
             <span>🏠</span>
-
             Dashboard
-
         </a>
 
-
-        <!-- AI PREDICTION -->
-
-        <a
-            href="{{ url_for('prediction') }}"
-            class="nav-item">
-
+        <a href="{{ url_for('prediction') }}" class="nav-item">
             <span>🤖</span>
-
             AI Prediction
-
         </a>
 
-
-        <!-- RESERVATIONS -->
-
-        <a
-            href="{{ url_for('reservations') }}"
-            class="nav-item">
-
+        <a href="{{ url_for('reservations') }}" class="nav-item">
             <span>📋</span>
-
             Reservations
-
         </a>
 
+        <a href="{{ url_for('entry_exit_history') }}" class="nav-item">
+            <span>🕘</span>
+            Entry / Exit History
+        </a>
 
     </div>
-
 </nav>
 
 

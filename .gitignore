@@ -3,6 +3,9 @@ __pycache__/
 *.pyc 
 .env 
 .env.* 
+.env
+ca.pem
+__pycache__/
 instance/ 
 .vscode/ 
 .idea/ 
