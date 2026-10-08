@@ -3302,7 +3302,7 @@ def reservation_qr(reservation_id):
             WHERE r.id = %s
             """,
             (
-                reservation_id
+                reservation_id,
             )
         )
 
@@ -4723,25 +4723,23 @@ def cancel_reservation(
         # -------------------------------------------------
 
         cursor.execute(
-            """
-            SELECT
-                id,
-                slot_id,
-                vehicle_number,
-                customer_name,
-                reservation_time,
-                status
-            FROM reservations
-            WHERE id = %s
-            AND customer_name = %s
-            AND status = 'active'
-            FOR UPDATE
-            """,
-            (
-                reservation_id,
-                session.get("user_name", "")
-            )
-        )
+    """
+    SELECT
+        id,
+        slot_id,
+        vehicle_number,
+        customer_name,
+        reservation_time,
+        status
+    FROM reservations
+    WHERE id = %s
+    AND status = 'active'
+    FOR UPDATE
+    """,
+    (
+        reservation_id,
+    )
+)
 
         reservation = cursor.fetchone()
 
