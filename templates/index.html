@@ -1113,29 +1113,76 @@
 ========================================================= -->
 
 <nav class="page-nav">
+
     <div class="page-nav-inner">
 
-        <a href="{{ url_for('home') }}" class="nav-item active">
+
+        <!-- DASHBOARD -->
+
+        <a
+            href="{{ url_for('home') }}"
+            class="nav-item active">
+
             <span>🏠</span>
+
             Dashboard
+
         </a>
 
-        <a href="{{ url_for('prediction') }}" class="nav-item">
+
+        <!-- AI PREDICTION -->
+
+        <a
+            href="{{ url_for('prediction') }}"
+            class="nav-item">
+
             <span>🤖</span>
+
             AI Prediction
+
         </a>
 
-        <a href="{{ url_for('reservations') }}" class="nav-item">
-            <span>📋</span>
-            Reservations
-        </a>
 
-        <a href="{{ url_for('entry_exit_history') }}" class="nav-item">
-            <span>🕘</span>
-            Entry / Exit History
-        </a>
+        <!-- RESERVATIONS -->
+
+<a
+    href="{{ url_for('reservations') }}"
+    class="nav-item">
+
+    <span>📋</span>
+
+    Reservations
+
+</a>
+
+
+<!-- ENTRY / EXIT HISTORY -->
+
+<a
+    href="{{ url_for('entry_exit_history') }}"
+    class="nav-item">
+
+    <span>🕘</span>
+
+    Entry / Exit History
+
+</a>
+
+{% if session.get("is_admin") %}
+<a
+    href="{{ url_for('admin_dashboard') }}"
+    class="nav-item">
+
+    <span>⚙️</span>
+
+    Admin Dashboard
+
+</a>
+{% endif %}
+
 
     </div>
+
 </nav>
 
 

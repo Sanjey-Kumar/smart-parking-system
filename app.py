@@ -62,6 +62,30 @@ def login_required(f):
 
 
 # =========================================================
+# ADMIN ACCESS
+# =========================================================
+
+def admin_required(f):
+
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+
+        if "user_id" not in session:
+            return redirect(url_for("login"))
+
+        if not session.get("is_admin", False):
+            flash(
+                "Admin access is required for this page.",
+                "error"
+            )
+            return redirect(url_for("home"))
+
+        return f(*args, **kwargs)
+
+    return decorated_function
+
+
+# =========================================================
 # PARKING CONFIGURATION
 # =========================================================
 
@@ -698,6 +722,16 @@ def login():
             session["user_name"] = user["name"]
             session["user_email"] = user["email"]
 
+            admin_email = os.environ.get(
+                "ADMIN_EMAIL",
+                ""
+            ).strip().lower()
+
+            session["is_admin"] = bool(
+                admin_email
+                and str(user["email"]).strip().lower() == admin_email
+            )
+
             print()
             print("========================================")
             print("USER LOGIN")
@@ -769,6 +803,173 @@ def logout():
     return redirect(
         url_for("login")
     )
+
+# =========================================================
+# ADMIN DASHBOARD
+# =========================================================
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+
+    connection = None
+    cursor = None
+
+    total_slots = 0
+    available_slots = 0
+    occupied_slots = 0
+    reserved_slots = 0
+    total_visits = 0
+    currently_inside = 0
+    completed_visits = 0
+    active_reservations = 0
+    occupancy_percentage = 0
+    recent_activity = []
+    parking_slots = []
+
+    try:
+
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                id,
+                slot_number,
+                status,
+                vehicle_number,
+                reserved_by,
+                reserved_at
+            FROM parking_slots
+            ORDER BY id ASC
+            """
+        )
+
+        parking_slots = cursor.fetchall()
+
+        total_slots = len(parking_slots)
+
+        available_slots = sum(
+            1 for slot in parking_slots
+            if str(slot.get("status") or "").lower() == "available"
+        )
+
+        occupied_slots = sum(
+            1 for slot in parking_slots
+            if str(slot.get("status") or "").lower() == "occupied"
+        )
+
+        reserved_slots = sum(
+            1 for slot in parking_slots
+            if str(slot.get("status") or "").lower() == "reserved"
+        )
+
+        cursor.execute(
+            "SELECT COUNT(*) AS total_visits FROM parking_entries"
+        )
+        total_visits = int((cursor.fetchone() or {}).get("total_visits") or 0)
+
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS currently_inside
+            FROM parking_entries
+            WHERE status = 'inside'
+            """
+        )
+        currently_inside = int((cursor.fetchone() or {}).get("currently_inside") or 0)
+
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS completed_visits
+            FROM parking_entries
+            WHERE status = 'completed'
+            """
+        )
+        completed_visits = int((cursor.fetchone() or {}).get("completed_visits") or 0)
+
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS active_reservations
+            FROM reservations
+            WHERE status = 'active'
+            """
+        )
+        active_reservations = int((cursor.fetchone() or {}).get("active_reservations") or 0)
+
+        cursor.execute(
+            """
+            SELECT
+                pe.id,
+                pe.entry_time,
+                pe.exit_time,
+                pe.status,
+                r.vehicle_number,
+                r.customer_name,
+                p.slot_number
+            FROM parking_entries pe
+            LEFT JOIN reservations r
+                ON pe.reservation_id = r.id
+            LEFT JOIN parking_slots p
+                ON r.slot_id = p.id
+            ORDER BY pe.id DESC
+            LIMIT 10
+            """
+        )
+        recent_activity = cursor.fetchall()
+
+        occupancy_percentage = round(
+            (occupied_slots / total_slots * 100),
+            1
+        ) if total_slots else 0
+
+    except mysql.connector.Error as e:
+
+        print("ADMIN DASHBOARD DATABASE ERROR:", e)
+        flash(
+            "Unable to load admin dashboard data.",
+            "error"
+        )
+
+    except Exception as e:
+
+        print("ADMIN DASHBOARD ERROR:", e)
+        flash(
+            "Unable to load admin dashboard data.",
+            "error"
+        )
+
+    finally:
+
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+
+    return render_template(
+        "admin_dashboard.html",
+        total_slots=total_slots,
+        available_slots=available_slots,
+        occupied_slots=occupied_slots,
+        reserved_slots=reserved_slots,
+        total_visits=total_visits,
+        currently_inside=currently_inside,
+        completed_visits=completed_visits,
+        active_reservations=active_reservations,
+        occupancy_percentage=occupancy_percentage,
+        recent_activity=recent_activity,
+        parking_slots=parking_slots,
+        user_name=session.get("user_name", "")
+    )
+
 
 # =========================================================
 # ENTRY / EXIT HISTORY
@@ -5376,6 +5577,15 @@ if __name__ == "__main__":
     )
 
     print()
+
+    admin_email_configured = bool(
+        os.environ.get("ADMIN_EMAIL", "").strip()
+    )
+
+    print(
+        "Admin dashboard:",
+        "configured" if admin_email_configured else "not configured (set ADMIN_EMAIL)"
+    )
 
     ensure_entry_tracking_table()
 
