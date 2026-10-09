@@ -4103,6 +4103,8 @@ def reservations():
 
         # -------------------------------------------------
         # GET ALL PARKING SLOTS
+        # Non-admin users can see slot availability, but must
+        # not see another user's vehicle number or name.
         # -------------------------------------------------
 
         cursor.execute(
@@ -4121,55 +4123,61 @@ def reservations():
         )
 
         parking_slots = cursor.fetchall()
+        is_admin = bool(session.get("is_admin", False))
+        current_user_id = session.get("user_id")
+
+        if not is_admin:
+            for slot in parking_slots:
+                slot["vehicle_number"] = None
+                slot["reserved_by"] = None
 
         # -------------------------------------------------
         # GET ALL RESERVATIONS
+        # Everyone sees the reservation list and public fields.
+        # Only the owner/admin receives customer and vehicle data.
         # -------------------------------------------------
 
-        if session.get("is_admin", False):
-            cursor.execute(
-                """
-                SELECT
-                    r.id,
-                    r.slot_id,
-                    r.vehicle_number,
-                    r.customer_name,
-                    r.reservation_time,
-                    r.status,
-                    r.owner_user_id,
-                    p.slot_number
-                FROM reservations r
-                LEFT JOIN parking_slots p
-                    ON r.slot_id = p.id
-                ORDER BY
-                    r.reservation_time DESC,
-                    r.id DESC
-                """
-            )
-        else:
-            cursor.execute(
-                """
-                SELECT
-                    r.id,
-                    r.slot_id,
-                    r.vehicle_number,
-                    r.customer_name,
-                    r.reservation_time,
-                    r.status,
-                    r.owner_user_id,
-                    p.slot_number
-                FROM reservations r
-                LEFT JOIN parking_slots p
-                    ON r.slot_id = p.id
-                WHERE r.owner_user_id = %s
-                ORDER BY
-                    r.reservation_time DESC,
-                    r.id DESC
-                """,
-                (session["user_id"],)
-            )
+        cursor.execute(
+            """
+            SELECT
+                r.id,
+                r.slot_id,
+                r.vehicle_number,
+                r.customer_name,
+                r.reservation_time,
+                r.status,
+                r.owner_user_id,
+                p.slot_number
+            FROM reservations r
+            LEFT JOIN parking_slots p
+                ON r.slot_id = p.id
+            ORDER BY
+                r.reservation_time DESC,
+                r.id DESC
+            """
+        )
 
         reservations_data = cursor.fetchall()
+
+        for reservation in reservations_data:
+            owner_user_id = reservation.get("owner_user_id")
+            is_owner = (
+                owner_user_id is not None
+                and str(owner_user_id) == str(current_user_id)
+            )
+            can_manage = is_admin or is_owner
+
+            # These flags let reservations.html show QR/Cancel
+            # actions only to the booking owner or an admin.
+            reservation["is_owner"] = is_owner
+            reservation["can_manage"] = can_manage
+
+            if not can_manage:
+                reservation["vehicle_number"] = None
+                reservation["customer_name"] = "Reserved"
+
+            # Do not expose database user IDs to the template.
+            reservation.pop("owner_user_id", None)
 
         # -------------------------------------------------
         # CALCULATE SLOT COUNTS
@@ -4256,7 +4264,9 @@ def reservations():
             user_email=session.get(
                 "user_email",
                 ""
-            )
+            ),
+
+            is_admin=bool(session.get("is_admin", False))
         )
 
     except mysql.connector.Error as e:
