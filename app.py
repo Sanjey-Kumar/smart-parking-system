@@ -274,6 +274,17 @@ def get_db_connection():
     )
 
 
+def ensure_reservation_owner_column(cursor):
+    """Add ownership tracking without assigning old bookings to guesses."""
+    cursor.execute("SHOW COLUMNS FROM reservations LIKE 'owner_user_id'")
+    if cursor.fetchone() is None:
+        cursor.execute(
+            "ALTER TABLE reservations "
+            "ADD COLUMN owner_user_id INT NULL, "
+            "ADD INDEX idx_reservations_owner_user_id (owner_user_id)"
+        )
+
+
 # =========================================================
 # DETECT CURRENT LAN IP FOR MOBILE QR ACCESS
 # =========================================================
@@ -3287,10 +3298,13 @@ def reservation_qr(reservation_id):
             dictionary=True
         )
 
+        ensure_reservation_owner_column(cursor)
+
         cursor.execute(
             """
             SELECT
                 r.id,
+                r.owner_user_id,
                 r.vehicle_number,
                 r.customer_name,
                 r.reservation_time,
@@ -3301,12 +3315,15 @@ def reservation_qr(reservation_id):
                 ON r.slot_id = p.id
             WHERE r.id = %s
             """,
-            (
-                reservation_id,
-            )
+            (reservation_id,)
         )
 
         reservation = cursor.fetchone()
+
+        if reservation is not None and not session.get("is_admin", False):
+            if reservation.get("owner_user_id") != session.get("user_id"):
+                flash("You can only view QR passes for your own reservations.", "error")
+                return redirect(url_for("reservations"))
 
         if reservation is None:
 
@@ -3704,6 +3721,8 @@ def reserve(slot_number):
             dictionary=True
         )
 
+        ensure_reservation_owner_column(cursor)
+
         # -------------------------------------------------
         # GET SELECTED SLOT
         # -------------------------------------------------
@@ -3936,7 +3955,8 @@ def reserve(slot_number):
                 vehicle_number,
                 customer_name,
                 reservation_time,
-                status
+                status,
+                owner_user_id
             )
             VALUES
             (
@@ -3944,13 +3964,15 @@ def reserve(slot_number):
                 %s,
                 %s,
                 NOW(),
-                'active'
+                'active',
+                %s
             )
             """,
             (
                 locked_slot["id"],
                 vehicle_number,
-                customer_name
+                customer_name,
+                session["user_id"]
             )
         )
 
@@ -4077,6 +4099,8 @@ def reservations():
             dictionary=True
         )
 
+        ensure_reservation_owner_column(cursor)
+
         # -------------------------------------------------
         # GET ALL PARKING SLOTS
         # -------------------------------------------------
@@ -4102,24 +4126,48 @@ def reservations():
         # GET ALL RESERVATIONS
         # -------------------------------------------------
 
-        cursor.execute(
-            """
-            SELECT
-                r.id,
-                r.slot_id,
-                r.vehicle_number,
-                r.customer_name,
-                r.reservation_time,
-                r.status,
-                p.slot_number
-            FROM reservations r
-            LEFT JOIN parking_slots p
-                ON r.slot_id = p.id
-            ORDER BY
-                r.reservation_time DESC,
-                r.id DESC
-            """
-        )
+        if session.get("is_admin", False):
+            cursor.execute(
+                """
+                SELECT
+                    r.id,
+                    r.slot_id,
+                    r.vehicle_number,
+                    r.customer_name,
+                    r.reservation_time,
+                    r.status,
+                    r.owner_user_id,
+                    p.slot_number
+                FROM reservations r
+                LEFT JOIN parking_slots p
+                    ON r.slot_id = p.id
+                ORDER BY
+                    r.reservation_time DESC,
+                    r.id DESC
+                """
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT
+                    r.id,
+                    r.slot_id,
+                    r.vehicle_number,
+                    r.customer_name,
+                    r.reservation_time,
+                    r.status,
+                    r.owner_user_id,
+                    p.slot_number
+                FROM reservations r
+                LEFT JOIN parking_slots p
+                    ON r.slot_id = p.id
+                WHERE r.owner_user_id = %s
+                ORDER BY
+                    r.reservation_time DESC,
+                    r.id DESC
+                """,
+                (session["user_id"],)
+            )
 
         reservations_data = cursor.fetchall()
 
@@ -4716,30 +4764,51 @@ def cancel_reservation(
             dictionary=True
         )
 
+        ensure_reservation_owner_column(cursor)
+
         connection.start_transaction()
 
         # -------------------------------------------------
         # GET ACTIVE RESERVATION
         # -------------------------------------------------
 
-        cursor.execute(
-    """
-    SELECT
-        id,
-        slot_id,
-        vehicle_number,
-        customer_name,
-        reservation_time,
-        status
-    FROM reservations
-    WHERE id = %s
-    AND status = 'active'
-    FOR UPDATE
-    """,
-    (
-        reservation_id,
-    )
-)
+        if session.get("is_admin", False):
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    slot_id,
+                    vehicle_number,
+                    customer_name,
+                    reservation_time,
+                    status,
+                    owner_user_id
+                FROM reservations
+                WHERE id = %s
+                AND status = 'active'
+                FOR UPDATE
+                """,
+                (reservation_id,)
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    slot_id,
+                    vehicle_number,
+                    customer_name,
+                    reservation_time,
+                    status,
+                    owner_user_id
+                FROM reservations
+                WHERE id = %s
+                AND owner_user_id = %s
+                AND status = 'active'
+                FOR UPDATE
+                """,
+                (reservation_id, session["user_id"])
+            )
 
         reservation = cursor.fetchone()
 
