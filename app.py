@@ -10,7 +10,24 @@ import mysql.connector
 import qrcode
 import socket
 import os
+import pickle
+import joblib
 
+import hashlib
+
+MODEL_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "parking_model.pkl"
+)
+
+if os.path.exists(MODEL_PATH):
+    with open(MODEL_PATH, "rb") as f:
+        print(
+            "MODEL SHA256:",
+            hashlib.sha256(f.read()).hexdigest()
+        )
+else:
+    print("MODEL FILE NOT FOUND:", MODEL_PATH)
 from datetime import datetime, timedelta
 
 from flask import (
