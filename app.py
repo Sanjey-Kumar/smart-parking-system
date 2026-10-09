@@ -2293,9 +2293,11 @@ def predict_single_datetime(
         raw_prediction = float(
             prediction[0]
         )
+        print("DEBUG target_datetime:", target_datetime)
+        print("DEBUG model_input values:", model_input.to_dict(orient="records"))
+        print("DEBUG raw_prediction:", raw_prediction)
 
     except Exception as e:
-
         print()
         print("MODEL PREDICTION ERROR")
         print(e)
