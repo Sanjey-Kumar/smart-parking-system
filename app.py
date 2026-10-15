@@ -10,15 +10,14 @@ import mysql.connector
 import qrcode
 import socket
 import os
+import secrets
 import pickle
-import joblib
+from pathlib import Path
+from db_config import get_db_config
 
-import hashlib
+BASE_DIR = Path(__file__).resolve().parent
 
-MODEL_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "parking_model.pkl"
-)
+MODEL_PATH = BASE_DIR / "parking_model.pkl"
 
 if os.path.exists(MODEL_PATH):
     with open(MODEL_PATH, "rb") as f:
@@ -55,10 +54,7 @@ from functools import wraps
 
 app = Flask(__name__)
 
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    "smart_parking_secret_key_2026"
-)
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 
 # =========================================================
@@ -108,8 +104,8 @@ def admin_required(f):
 
 TOTAL_SLOTS = 10
 
-MODEL_FILE = "parking_model.pkl"
-METRICS_FILE = "model_metrics.json"
+MODEL_FILE = BASE_DIR / "parking_model.pkl"
+METRICS_FILE = BASE_DIR / "model_metrics.json"
 
 
 # =========================================================
@@ -281,14 +277,7 @@ MODEL_RMSE = MODEL_METRICS.get(
 # =========================================================
 
 def get_db_connection():
-
-    return mysql.connector.connect(
-        host=os.environ.get("DB_HOST", "localhost"),
-        port=int(os.environ.get("DB_PORT", "3306")),
-        user=os.environ.get("DB_USER", "root"),
-        password=os.environ.get("DB_PASSWORD", "12345678"),
-        database=os.environ.get("DB_NAME", "smart_parking")
-    )
+    return mysql.connector.connect(**get_db_config())
 
 
 def ensure_reservation_owner_column(cursor):
@@ -3181,6 +3170,41 @@ def smart_insights():
 
         history_df = get_all_hourly_history()
 
+        # A forecast should not report fewer occupied slots than are
+        # currently occupied. This is also a sensible fallback when
+        # historical data is missing or model inference returns zero.
+        live_occupied_slots = None
+        live_connection = None
+        live_cursor = None
+
+        try:
+            live_connection = get_db_connection()
+            live_cursor = live_connection.cursor(dictionary=True)
+            live_cursor.execute(
+                """
+                SELECT COUNT(*) AS occupied_slots
+                FROM parking_slots
+                WHERE LOWER(status) = 'occupied'
+                """
+            )
+            live_row = live_cursor.fetchone()
+            if live_row is not None:
+                live_occupied_slots = int(
+                    live_row.get("occupied_slots", 0) or 0
+                )
+        except Exception as live_error:
+            print("Could not read live occupancy for forecast:")
+            print(live_error)
+        finally:
+            if live_cursor is not None:
+                live_cursor.close()
+            if live_connection is not None:
+                try:
+                    if live_connection.is_connected():
+                        live_connection.close()
+                except Exception:
+                    pass
+
         forecast = predict_occupancy_range(
             target_datetime,
             target_datetime,
@@ -3190,7 +3214,22 @@ def smart_insights():
         next_prediction = None
 
         if forecast:
-            next_prediction = forecast[0]
+            next_prediction = dict(forecast[0])
+
+            if live_occupied_slots is not None:
+                predicted_occupancy = max(
+                    int(next_prediction.get("predicted_occupancy", 0) or 0),
+                    live_occupied_slots
+                )
+                predicted_occupancy = min(predicted_occupancy, TOTAL_SLOTS)
+                next_prediction["predicted_occupancy"] = predicted_occupancy
+                next_prediction["predicted_available"] = (
+                    TOTAL_SLOTS - predicted_occupancy
+                )
+                next_prediction["predicted_percentage"] = round(
+                    predicted_occupancy / TOTAL_SLOTS * 100,
+                    1
+                ) if TOTAL_SLOTS else 0
 
         # -----------------------------------------------------
         # RECENT OCCUPANCY TREND
@@ -5692,5 +5731,5 @@ if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=5000,
-        debug=True
+        debug=os.environ.get("FLASK_DEBUG", "0").strip().lower() in {"1", "true", "yes"}
     )

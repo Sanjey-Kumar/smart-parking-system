@@ -2227,6 +2227,50 @@ async function updateParkingStatus() {
 }
 
 
+/* =========================================================
+   UPDATE AI OCCUPANCY FORECAST
+========================================================= */
+
+async function updateOccupancyPrediction() {
+
+    try {
+
+        const response = await fetch("/api/smart-insights");
+
+        if (!response.ok) {
+            throw new Error("Failed to fetch occupancy prediction");
+        }
+
+        const data = await response.json();
+        const prediction = data.next_prediction;
+
+        if (!prediction || prediction.predicted_occupancy === undefined) {
+            return;
+        }
+
+        const occupied = Number(prediction.predicted_occupancy);
+        const available = Number(prediction.predicted_available);
+        const percentage = Number(prediction.predicted_percentage);
+
+        document.getElementById("predictionNumber").textContent = occupied;
+        document.getElementById("predictedAvailable").textContent = available;
+        document.getElementById("predictionPercentage").textContent = `${percentage}%`;
+        document.getElementById("predictionProgress").style.width = `${percentage}%`;
+
+        const statusElement = document.getElementById("predictionStatus");
+        if (statusElement) {
+            const status = percentage <= 40 ? "Low" : percentage <= 70 ? "Moderate" : "High";
+            statusElement.textContent = `${status.toUpperCase()} DEMAND`;
+            statusElement.className = `demand ${status.toLowerCase()}`;
+        }
+
+    } catch (error) {
+        console.error("Occupancy prediction error:", error);
+    }
+
+}
+
+
 
 /* =========================================================
    UPDATE PARKING GRID
@@ -2388,6 +2432,8 @@ function updateParkingGrid(slots) {
 
 updateParkingStatus();
 
+updateOccupancyPrediction();
+
 
 
 /* =========================================================
@@ -2397,6 +2443,11 @@ updateParkingStatus();
 setInterval(
     updateParkingStatus,
     5000
+);
+
+setInterval(
+    updateOccupancyPrediction,
+    60000
 );
 
 
