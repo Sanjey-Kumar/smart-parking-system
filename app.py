@@ -2916,6 +2916,18 @@ def home():
         predicted_occupancy = 0
         predicted_available = TOTAL_SLOTS
 
+    # Keep the dashboard forecast consistent with the live parking state.
+    # A short-term prediction must not claim fewer occupied spaces than are
+    # already occupied right now.
+    predicted_occupancy = min(
+        max(predicted_occupancy, occupied_slots),
+        total_slots
+    )
+    predicted_available = max(
+        total_slots - predicted_occupancy,
+        0
+    )
+
     predicted_percentage = round(
         (
             predicted_occupancy /

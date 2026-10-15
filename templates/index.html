@@ -2248,9 +2248,21 @@ async function updateOccupancyPrediction() {
             return;
         }
 
-        const occupied = Number(prediction.predicted_occupancy);
-        const available = Number(prediction.predicted_available);
-        const percentage = Number(prediction.predicted_percentage);
+        const modelOccupancy = Number(prediction.predicted_occupancy) || 0;
+        const liveOccupancy = Number(
+            document.getElementById("occupiedSlots")?.textContent
+        ) || 0;
+        const capacity = Number(
+            document.getElementById("totalSlots")?.textContent
+        ) || 0;
+        const occupied = Math.min(
+            Math.max(modelOccupancy, liveOccupancy),
+            capacity
+        );
+        const available = Math.max(capacity - occupied, 0);
+        const percentage = capacity
+            ? Number(((occupied / capacity) * 100).toFixed(1))
+            : 0;
 
         document.getElementById("predictionNumber").textContent = occupied;
         document.getElementById("predictedAvailable").textContent = available;
