@@ -613,34 +613,6 @@
         transform: translateY(-1px);
     }
 
-    /* =========================================================
-       QR PASS BUTTON
-    ========================================================= */
-
-    .qr-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 7px 11px;
-        border-radius: 6px;
-        border: 1px solid #bfdbfe;
-        background: #eff6ff;
-        color: #2563eb;
-        text-decoration: none;
-        font-family: inherit;
-        font-size: 10px;
-        font-weight: 700;
-        cursor: pointer;
-        transition: all 0.2s;
-        white-space: nowrap;
-    }
-
-    .qr-btn:hover {
-        background: #dbeafe;
-        border-color: #93c5fd;
-        transform: translateY(-1px);
-    }
-
 
     /* =========================================================
        EMPTY STATE
@@ -823,6 +795,7 @@
     }
 
 </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='parking-ui.css') }}">
 
 </head>
 
@@ -894,7 +867,7 @@
 
 
 <a
-    href="{{ url_for('prediction') }}"
+    href="{{ url_for('multi_site_prediction') }}"
     class="nav-item"
 >
     <span class="nav-icon">🤖</span>
@@ -1144,16 +1117,10 @@
                             Reserved By
                         </th>
 
-                        <th>
-                            Reserved At
-                        </th>
+                        <th>Booking date / time</th>
 
                         <th>
                             Status
-                        </th>
-
-                        <th>
-                            QR Pass
                         </th>
 
                         <th>
@@ -1216,7 +1183,14 @@
 
                         <td>
 
-                            {{ reservation.reservation_time or '—' }}
+                            {% if reservation.booking_start %}
+                                <strong>{{ reservation.booking_start.strftime('%d %b %Y, %H:%M') }}</strong>
+                                <small>until {{ reservation.booking_end.strftime('%H:%M') }}</small>
+                                <small>Created {{ reservation.reservation_time or '—' }}</small>
+                            {% else %}
+                                {{ reservation.reservation_time or '—' }}
+                                <small>Legacy booking · no scheduled time</small>
+                            {% endif %}
 
                         </td>
 
@@ -1238,20 +1212,6 @@
                                 </span>
 
                             {% endif %}
-
-                        </td>
-
-
-                        <!-- QR PASS -->
-
-                        <td>
-
-                            <a
-                                href="{{ url_for('reservation_qr', reservation_id=reservation.id) }}"
-                                class="qr-btn"
-                            >
-                                📱 View QR
-                            </a>
 
                         </td>
 

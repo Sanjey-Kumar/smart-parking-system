@@ -448,6 +448,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='parking-ui.css') }}">
 </head>
 
 <body>
@@ -510,7 +511,7 @@
     </a>
 
     <a
-        href="{{ url_for('prediction') }}"
+        href="{{ url_for('multi_site_prediction') }}"
         class="nav-item"
     >
         <span class="nav-icon">🤖</span>

@@ -1,4 +1,5 @@
 import json
+import csv
 import io
 import base64
 import hmac
@@ -12,6 +13,7 @@ import socket
 import os
 import secrets
 import pickle
+import threading
 from pathlib import Path
 from db_config import get_db_config
 from multi_site_forecast import forecast_bays
@@ -56,6 +58,12 @@ from functools import wraps
 app = Flask(__name__)
 
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+
+
+@app.get("/health")
+def health_check():
+    """Lightweight Render health check that does not require a database query."""
+    return jsonify({"status": "ok"}), 200
 
 
 # =========================================================
@@ -282,7 +290,7 @@ def get_db_connection():
 
 
 def ensure_parking_layout_columns(cursor):
-    """Add location and floor labels to older parking databases in place."""
+    """Add legacy-compatible layout labels to older parking databases."""
     for column_name, definition in (
         ("location_name", "VARCHAR(120) NOT NULL DEFAULT 'Main Location'"),
         ("floor_name", "VARCHAR(60) NOT NULL DEFAULT 'Ground Floor'"),
@@ -297,6 +305,138 @@ def ensure_parking_layout_columns(cursor):
             )
 
 
+FIXED_PARKING_FLOORS = (
+    ("Ground Floor", 15, "F0"),
+    ("First Floor", 10, "F1"),
+    ("Second Floor", 8, "F2"),
+)
+FLOOR_HISTORY_DATASET = BASE_DIR / "floor_slot_history_seed.csv"
+_FLOOR_HISTORY_DATASET_ROWS = None
+
+
+def ensure_fixed_floor_capacity(cursor):
+    """Keep one parking building populated with its three configured floors."""
+    ensure_parking_layout_columns(cursor)
+    cursor.execute(
+        "SELECT id, slot_number, location_name, floor_name FROM parking_slots ORDER BY id"
+    )
+    rows = cursor.fetchall()
+    if not rows:
+        return
+
+    aliases = {
+        "ground": "Ground Floor", "ground floor": "Ground Floor", "g": "Ground Floor",
+        "first": "First Floor", "first floor": "First Floor", "1st floor": "First Floor",
+        "second": "Second Floor", "second floor": "Second Floor", "2nd floor": "Second Floor",
+    }
+    capacities = {name: count for name, count, _ in FIXED_PARKING_FLOORS}
+    counts = {name: 0 for name in capacities}
+    assignments = []
+    rows_by_floor = {name: [] for name in capacities}
+    for row in rows:
+        raw_floor = str(row.get("floor_name") or "Ground Floor").strip().lower()
+        floor = aliases.get(raw_floor)
+        if floor is None or counts[floor] >= capacities[floor]:
+            floor = next((name for name, _, _ in FIXED_PARKING_FLOORS
+                          if counts[name] < capacities[name]), "Ground Floor")
+        counts[floor] += 1
+        rows_by_floor[floor].append(row)
+        if row.get("location_name") != "Main Parking" or row.get("floor_name") != floor:
+            assignments.append(("Main Parking", floor, row["id"]))
+
+    if assignments:
+        cursor.executemany(
+            "UPDATE parking_slots SET location_name = %s, floor_name = %s WHERE id = %s",
+            assignments,
+        )
+
+    # Keep stable floor-prefixed bay labels while preserving the
+    # existing bay IDs, live statuses, and reservation foreign keys.
+    number_updates = []
+    for floor, floor_rows in rows_by_floor.items():
+        prefix = next(
+            prefix for name, _, prefix in FIXED_PARKING_FLOORS if name == floor
+        )
+        for ordinal, row in enumerate(floor_rows, start=1):
+            desired_number = f"{prefix}-{ordinal:03d}"
+            if str(row.get("slot_number") or "") != desired_number:
+                number_updates.append((desired_number, row["id"]))
+    if number_updates:
+        cursor.executemany(
+            "UPDATE parking_slots SET slot_number = %s WHERE id = %s",
+            number_updates,
+        )
+
+    existing_numbers = {str(row["slot_number"]) for row in rows}
+    for floor, target, prefix in FIXED_PARKING_FLOORS:
+        missing = max(0, target - counts[floor])
+        number = counts[floor] + 1
+        new_rows = []
+        while len(new_rows) < missing:
+            slot_number = f"{prefix}-{number:03d}"
+            number += 1
+            if slot_number in existing_numbers:
+                continue
+            existing_numbers.add(slot_number)
+            new_rows.append((slot_number, "Main Parking", floor))
+        if new_rows:
+            cursor.executemany(
+                """INSERT INTO parking_slots
+                   (slot_number, status, vehicle_number, reserved_by, reserved_at,
+                    location_name, floor_name)
+                   VALUES (%s, 'available', NULL, NULL, NULL, %s, %s)""",
+                new_rows,
+            )
+
+
+def load_floor_seed_history(slot_rows, target_datetime):
+    """Map the derived seed rows to configured bay IDs by floor and bay ordinal."""
+    global _FLOOR_HISTORY_DATASET_ROWS
+    if not FLOOR_HISTORY_DATASET.exists():
+        return []
+    if _FLOOR_HISTORY_DATASET_ROWS is None:
+        try:
+            with FLOOR_HISTORY_DATASET.open("r", newline="", encoding="utf-8-sig") as dataset_file:
+                _FLOOR_HISTORY_DATASET_ROWS = list(csv.DictReader(dataset_file))
+        except (OSError, csv.Error) as error:
+            print("FLOOR HISTORY CSV ERROR:", error)
+            _FLOOR_HISTORY_DATASET_ROWS = []
+
+    slot_ids_by_floor = {}
+    for slot in sorted(slot_rows, key=lambda item: int(item["id"])):
+        floor_key = str(slot.get("floor_name") or "").strip().casefold()
+        slot_ids_by_floor.setdefault(floor_key, []).append(int(slot["id"]))
+    cutoff = target_datetime - timedelta(days=90)
+    history = []
+    for index, row in enumerate(_FLOOR_HISTORY_DATASET_ROWS):
+        floor_key = str(row.get("floor_name") or "").strip().casefold()
+        slot_ids = slot_ids_by_floor.get(floor_key, [])
+        try:
+            bay_ordinal = int(str(row.get("slot_number") or "").rsplit("-", 1)[-1])
+        except ValueError:
+            bay_ordinal = 0
+        slot_id = slot_ids[bay_ordinal - 1] if 1 <= bay_ordinal <= len(slot_ids) else None
+        if slot_id is None:
+            continue
+        try:
+            recorded_at = datetime.strptime(row["recorded_at"], "%Y-%m-%d %H:%M:%S")
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not cutoff <= recorded_at < target_datetime:
+            continue
+        status = str(row.get("status") or "").strip().lower()
+        if status not in {"occupied", "available"}:
+            continue
+        history.append({
+            "id": -(index + 1),
+            "slot_id": slot_id,
+            "status": status,
+            "recorded_at": recorded_at,
+            "is_synthetic": 1,
+        })
+    return history
+
+
 def get_bay_forecast_data(target_datetime):
     """Load live bay metadata and the last 90 days of hourly sensor states."""
     target_datetime = target_datetime.replace(minute=0, second=0, microsecond=0)
@@ -305,6 +445,8 @@ def get_bay_forecast_data(target_datetime):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
+        ensure_reservation_owner_column(cursor)
         connection.commit()
         cursor.execute(
             "SELECT id, slot_number, status, location_name, floor_name "
@@ -325,7 +467,9 @@ def get_bay_forecast_data(target_datetime):
                ORDER BY h.recorded_at, h.id""",
             (target_datetime, target_datetime),
         )
-        return slots, cursor.fetchall()
+        history = cursor.fetchall()
+        history.extend(load_floor_seed_history(slots, target_datetime))
+        return slots, history
     finally:
         if cursor is not None:
             cursor.close()
@@ -345,6 +489,26 @@ def ensure_reservation_owner_column(cursor):
             "ALTER TABLE reservations "
             "ADD COLUMN owner_user_id INT NULL, "
             "ADD INDEX idx_reservations_owner_user_id (owner_user_id)"
+        )
+
+    for column_name in ("booking_start", "booking_end"):
+        cursor.execute(
+            "SHOW COLUMNS FROM reservations LIKE %s",
+            (column_name,),
+        )
+        if cursor.fetchone() is None:
+            cursor.execute(
+                f"ALTER TABLE reservations ADD COLUMN {column_name} DATETIME NULL"
+            )
+    cursor.execute(
+        "SHOW INDEX FROM reservations WHERE Key_name = 'idx_reservation_bay_booking'"
+    )
+    # A composite index returns one SHOW INDEX row per indexed column.
+    # Consume every row before issuing another statement on this cursor.
+    if not cursor.fetchall():
+        cursor.execute(
+            "ALTER TABLE reservations ADD INDEX idx_reservation_bay_booking "
+            "(slot_id, booking_start, booking_end)"
         )
 
 
@@ -1062,6 +1226,7 @@ def parking_layout_admin():
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
         if request.method == "POST":
             action = request.form.get("action", "assign")
             if action == "add_bays":
@@ -1132,6 +1297,7 @@ def parking_layout_admin():
             "FROM parking_slots ORDER BY location_name, floor_name, id"
         )
         slots = cursor.fetchall()
+        connection.commit()
     except Exception as error:
         print("PARKING LAYOUT ADMIN ERROR:", error)
         if connection is not None:
@@ -1374,6 +1540,11 @@ def get_all_hourly_history():
         cursor = connection.cursor(
             dictionary=True
         )
+
+        ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
 
         cursor.execute(
             """
@@ -2990,22 +3161,23 @@ def parking_layout_api():
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
         connection.commit()
         cursor.execute(
             """
-            SELECT location_name, floor_name, COUNT(*) AS capacity,
+            SELECT 'Main Parking' AS location_name, floor_name, COUNT(*) AS capacity,
                 CAST(SUM(LOWER(status) = 'occupied') AS UNSIGNED) AS occupied_slots,
                 CAST(SUM(LOWER(status) = 'available') AS UNSIGNED) AS available_slots,
                 CAST(SUM(LOWER(status) = 'reserved') AS UNSIGNED) AS reserved_slots
             FROM parking_slots
-            GROUP BY location_name, floor_name
-            ORDER BY location_name, floor_name
+            GROUP BY floor_name
+            ORDER BY FIELD(floor_name, 'Ground Floor', 'First Floor', 'Second Floor'), floor_name
             """
         )
         return jsonify({"groups": cursor.fetchall()})
     except Exception as error:
         print("PARKING LAYOUT API ERROR:", error)
-        return jsonify({"error": "Could not load parking locations and floors."}), 500
+        return jsonify({"error": "Could not load the three-floor parking layout."}), 500
     finally:
         if cursor is not None:
             cursor.close()
@@ -3026,14 +3198,17 @@ def multi_site_forecast_api():
         target = datetime.strptime(value, "%Y-%m-%dT%H:%M") if value else (
             datetime.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         )
+        booking_target = target
         target = target.replace(minute=0, second=0, microsecond=0)
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
+        ensure_reservation_owner_column(cursor)
         connection.commit()
         cursor.execute(
             "SELECT id, slot_number, status, location_name, floor_name "
-            "FROM parking_slots ORDER BY location_name, floor_name, id"
+            "FROM parking_slots ORDER BY FIELD(floor_name, 'Ground Floor', 'First Floor', 'Second Floor'), id"
         )
         slots = cursor.fetchall()
         if not slots:
@@ -3054,12 +3229,34 @@ def multi_site_forecast_api():
             (target, target),
         )
         history = cursor.fetchall()
+        history.extend(load_floor_seed_history(slots, target))
         predictions = forecast_bays(history, slots, target)
         if not predictions:
             return jsonify({
                 "error": "No per-bay parking history is available yet.",
                 "hint": "Record occupied/available readings in parking_history for the bays.",
             }), 422
+
+        cursor.execute(
+            """SELECT DISTINCT r.slot_id
+               FROM reservations r
+               INNER JOIN parking_slots p ON p.id = r.slot_id
+               WHERE r.status = 'active'
+                 AND r.booking_start < %s AND r.booking_end > %s""",
+            (booking_target + timedelta(hours=1), booking_target),
+        )
+        booked_slot_ids = {int(row["slot_id"]) for row in cursor.fetchall()}
+        if booking_target <= datetime.now() < booking_target + timedelta(hours=1):
+            booked_slot_ids.update(
+                int(slot["id"]) for slot in slots
+                if str(slot.get("status") or "").lower() == "reserved"
+            )
+        for bay in predictions:
+            bay["booked_for_target"] = bay["slot_id"] in booked_slot_ids
+            if not bay["booked_for_target"] and booking_target <= datetime.now() < booking_target + timedelta(hours=1) and bay["status"] == "occupied":
+                bay["occupied_probability"] = 1.0
+                bay["availability_probability"] = 0.0
+                bay["predicted_status"] = "occupied"
 
         location_names = sorted({slot["location_name"] for slot in slots})
         selected_location = request.args.get("location", "").strip()
@@ -3078,17 +3275,20 @@ def multi_site_forecast_api():
             fg = floor_groups.setdefault((location, floor), {
                 "location_name": location, "floor_name": floor, "capacity": 0,
                 "occupied_slots": 0, "reserved_slots": 0,
+                "booked_for_target": 0,
                 "expected_occupied": 0.0, "expected_available": 0.0,
             })
             lg = location_groups.setdefault(location, {
                 "location_name": location, "capacity": 0,
                 "occupied_slots": 0, "reserved_slots": 0,
+                "booked_for_target": 0,
                 "expected_occupied": 0.0, "expected_available": 0.0,
             })
             for group in (fg, lg):
                 group["capacity"] += 1
                 group["occupied_slots"] += int(bay["status"] == "occupied")
                 group["reserved_slots"] += int(bay["status"] == "reserved")
+                group["booked_for_target"] += int(bay["booked_for_target"])
                 group["expected_occupied"] += bay["occupied_probability"]
                 group["expected_available"] += bay["availability_probability"]
 
@@ -3102,7 +3302,7 @@ def multi_site_forecast_api():
             return group
 
         return jsonify({
-            "target_datetime": target.strftime("%Y-%m-%d %H:%M"),
+            "target_datetime": booking_target.strftime("%Y-%m-%d %H:%M"),
             "selected_location": selected_location,
             "selected_floor": selected_floor,
             "prediction_method": predictions[0]["prediction_source"],
@@ -3118,6 +3318,204 @@ def multi_site_forecast_api():
     except Exception as error:
         print("MULTI-SITE FORECAST ERROR:", error)
         return jsonify({"error": "Could not generate the multi-site forecast."}), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+
+
+@app.route("/api/booking-advice")
+@login_required
+def booking_advice_api():
+    connection = cursor = None
+    try:
+        location = request.args.get("location", "").strip()
+        floor = request.args.get("floor", "").strip()
+        start_value = request.args.get("start", "").strip()
+        duration = int(request.args.get("duration", "1"))
+        requested_slot_id = request.args.get("slot_id", type=int)
+        all_location_floors = request.args.get("all_floors") == "1" and requested_slot_id is None
+        start = datetime.strptime(start_value, "%Y-%m-%dT%H:%M")
+        if not location or not floor:
+            return jsonify({"error": "Choose a location and floor."}), 400
+        if duration < 1 or duration > 12:
+            return jsonify({"error": "Booking duration must be between 1 and 12 hours."}), 400
+        now = datetime.now()
+        if start < now - timedelta(minutes=1):
+            return jsonify({"error": "Choose a booking time that has not passed."}), 400
+        if start > now + timedelta(days=30):
+            return jsonify({"error": "Bookings can be checked up to 30 days ahead."}), 400
+
+        end = start + timedelta(hours=duration)
+        search_end = max(end, start + timedelta(days=7, hours=duration))
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
+        slot_sql = """SELECT id, slot_number, status, location_name, floor_name
+                      FROM parking_slots WHERE location_name = %s"""
+        slot_params = [location]
+        if not all_location_floors:
+            slot_sql += " AND floor_name = %s"
+            slot_params.append(floor)
+        slot_sql += " ORDER BY floor_name, id"
+        cursor.execute(slot_sql, slot_params)
+        slots = cursor.fetchall()
+        if not slots:
+            return jsonify({"error": "No bays are configured on this floor."}), 404
+        if requested_slot_id is not None and not any(int(slot["id"]) == requested_slot_id for slot in slots):
+            return jsonify({"error": "That bay does not belong to the selected floor."}), 404
+
+        reservation_sql = """SELECT r.slot_id, r.booking_start, r.booking_end
+                             FROM reservations r
+                             INNER JOIN parking_slots p ON p.id = r.slot_id
+                             WHERE r.status = 'active' AND p.location_name = %s"""
+        reservation_params = [location]
+        if not all_location_floors:
+            reservation_sql += " AND p.floor_name = %s"
+            reservation_params.append(floor)
+        reservation_sql += " AND r.booking_start < %s AND r.booking_end > %s"
+        reservation_params.extend([search_end, start])
+        cursor.execute(reservation_sql, reservation_params)
+        reservations = cursor.fetchall()
+
+        history_sql = """SELECT h.id, h.slot_id, h.status, h.recorded_at
+               FROM parking_history h
+               INNER JOIN (
+                   SELECT MAX(id) AS latest_id
+                   FROM parking_history
+                   WHERE recorded_at >= DATE_SUB(%s, INTERVAL 90 DAY)
+                     AND recorded_at < %s
+                   GROUP BY slot_id, DATE(recorded_at), HOUR(recorded_at)
+               ) latest ON latest.latest_id = h.id
+               INNER JOIN parking_slots p ON p.id = h.slot_id
+               WHERE p.location_name = %s"""
+        history_params = [start, start, location]
+        if not all_location_floors:
+            history_sql += " AND p.floor_name = %s"
+            history_params.append(floor)
+        history_sql += " AND LOWER(h.status) IN ('occupied', 'available') ORDER BY h.recorded_at, h.id"
+        cursor.execute(history_sql, history_params)
+        history = cursor.fetchall()
+        history.extend(load_floor_seed_history(slots, start))
+        predictions = forecast_bays(history, slots, start)
+        probability_by_slot = {bay["slot_id"]: bay for bay in predictions}
+
+        def is_booked(slot_id, when, until):
+            return any(
+                int(row["slot_id"]) == int(slot_id)
+                and row["booking_start"] < until
+                and row["booking_end"] > when
+                for row in reservations
+            )
+
+        def is_live_busy(slot, when, until):
+            return when <= now < until and str(slot.get("status") or "").lower() in {"occupied", "reserved"}
+
+        booked_slots = [
+            {"slot_id": int(slot["id"]), "slot_number": slot["slot_number"]}
+            for slot in slots if is_booked(slot["id"], start, end)
+        ]
+        check_slots = slots
+        selected_booked = False
+        if requested_slot_id is not None:
+            selected_booked = is_booked(requested_slot_id, start, end)
+            check_slots = [slot for slot in slots if int(slot["id"]) == requested_slot_id]
+
+        available_now = [
+            slot for slot in check_slots
+            if not is_booked(slot["id"], start, end)
+            and not is_live_busy(slot, start, end)
+        ]
+        other_available_now = [
+            slot for slot in slots
+            if not is_booked(slot["id"], start, end)
+            and not is_live_busy(slot, start, end)
+        ]
+
+        def ranked_bay(slot, forecast_map):
+            forecast = forecast_map.get(int(slot["id"]))
+            probability = float(forecast["availability_probability"]) if forecast else 0.5
+            return {
+                "slot_id": int(slot["id"]),
+                "slot_number": slot["slot_number"],
+                "location_name": location,
+                "floor_name": str(slot.get("floor_name") or floor),
+                "availability_probability": round(probability, 4),
+                "prediction_source": forecast["prediction_source"] if forecast else "Insufficient history",
+            }
+
+        recommended = None
+        immediate_alternatives = (
+            available_now if requested_slot_id is None or available_now
+            else other_available_now
+        )
+        if immediate_alternatives:
+            recommended = max(
+                (ranked_bay(slot, probability_by_slot) for slot in immediate_alternatives),
+                key=lambda item: item["availability_probability"],
+            )
+            recommended["booking_start"] = start.strftime("%Y-%m-%dT%H:%M")
+            recommended["booking_end"] = end.strftime("%Y-%m-%dT%H:%M")
+            recommended["reason"] = "No overlapping booking; the AI ranked this bay highest for availability at this time."
+
+        alternative = None
+        if not immediate_alternatives:
+            candidate = start.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+            duration_end = start + timedelta(hours=duration)
+            earliest_after_booking = duration_end.replace(minute=0, second=0, microsecond=0)
+            if earliest_after_booking < duration_end:
+                earliest_after_booking += timedelta(hours=1)
+            candidate = max(candidate, earliest_after_booking)
+            for _ in range(24 * 7):
+                candidate_end = candidate + timedelta(hours=duration)
+                candidate_slots = [
+                    slot for slot in slots
+                    if not is_booked(slot["id"], candidate, candidate_end)
+                    and not is_live_busy(slot, candidate, candidate_end)
+                ]
+                if candidate_slots:
+                    candidate_predictions = forecast_bays(history, slots, candidate)
+                    candidate_map = {bay["slot_id"]: bay for bay in candidate_predictions}
+                    alternative = max(
+                        (ranked_bay(slot, candidate_map) for slot in candidate_slots),
+                        key=lambda item: item["availability_probability"],
+                    )
+                    alternative["booking_start"] = candidate.strftime("%Y-%m-%dT%H:%M")
+                    alternative["booking_end"] = candidate_end.strftime("%Y-%m-%dT%H:%M")
+                    alternative["reason"] = "Suggested earliest time with an unbooked bay, ranked by the AI forecast."
+                    break
+                candidate += timedelta(hours=1)
+
+        return jsonify({
+            "location_name": location,
+            "floor_name": floor,
+            "scope": "location" if all_location_floors else "floor",
+            "requested_start": start.strftime("%Y-%m-%dT%H:%M"),
+            "requested_end": end.strftime("%Y-%m-%dT%H:%M"),
+            "duration_hours": duration,
+            "selected_slot_id": requested_slot_id,
+            "selected_slot_booked": selected_booked,
+            "available_now": bool(available_now),
+            "booked_count": len(booked_slots),
+            "booked_slots": booked_slots,
+            "suggested_booking": recommended or alternative,
+            "suggestion_is_alternative_time": bool(not available_now and alternative),
+            "free_bays_at_requested_time": [
+                ranked_bay(slot, probability_by_slot) for slot in other_available_now
+            ],
+        })
+    except ValueError:
+        return jsonify({"error": "Enter a valid booking date and time."}), 400
+    except Exception as error:
+        print("BOOKING ADVICE ERROR:", error)
+        return jsonify({"error": "Could not check bookings for this floor and time."}), 500
     finally:
         if cursor is not None:
             cursor.close()
@@ -3149,6 +3547,9 @@ def home():
         )
 
         ensure_parking_layout_columns(cursor)
+        ensure_fixed_floor_capacity(cursor)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
 
         cursor.execute(
             """
@@ -3159,6 +3560,52 @@ def home():
         )
 
         parking_slots = cursor.fetchall()
+
+        now = datetime.now()
+        cursor.execute(
+            """SELECT r.slot_id, r.vehicle_number,
+                      (SELECT COUNT(*) FROM parking_entries e
+                       WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count
+               FROM reservations r
+               WHERE r.status = 'active'
+                 AND r.booking_start IS NOT NULL AND r.booking_end IS NOT NULL
+                 AND r.booking_start <= %s AND r.booking_end > %s""",
+            (now, now),
+        )
+        live_bookings = cursor.fetchall()
+        slots_by_id = {int(slot["id"]): slot for slot in parking_slots}
+        vehicle_inside_slot_ids = set()
+        for booking in live_bookings:
+            slot = slots_by_id.get(int(booking["slot_id"]))
+            if slot is None:
+                continue
+            if int(booking.get("inside_count") or 0):
+                vehicle_inside_slot_ids.add(int(booking["slot_id"]))
+                slot["status"] = "occupied"
+                slot["vehicle_number"] = booking.get("vehicle_number")
+            else:
+                slot["status"] = "reserved"
+
+        cursor.execute(
+            """SELECT r.slot_id, MIN(r.booking_start) AS next_booking_start,
+                      MAX(r.booking_start < DATE_ADD(%s, INTERVAL 1 HOUR)
+                          AND r.booking_end > %s) AS conflicts_next_hour
+               FROM reservations r
+               WHERE r.status = 'active'
+                 AND r.booking_start > %s AND r.booking_end > %s
+               GROUP BY r.slot_id""",
+            (now, now, now, now),
+        )
+        for booking in cursor.fetchall():
+            slot = slots_by_id.get(int(booking["slot_id"]))
+            if slot is not None:
+                next_start = booking.get("next_booking_start")
+                slot["upcoming_booking_start"] = next_start.strftime("%Y-%m-%dT%H:%M:%S") if next_start else None
+                slot["booking_conflicts_next_hour"] = bool(booking.get("conflicts_next_hour"))
+                # Future bookings override dataset-simulated occupancy. Only a
+                # vehicle with a live inside-entry remains occupied now.
+                if int(booking["slot_id"]) not in vehicle_inside_slot_ids:
+                    slot["status"] = "reserved"
 
     except mysql.connector.Error as e:
 
@@ -3228,7 +3675,9 @@ def home():
                    ORDER BY h.recorded_at, h.id""",
                 (current_datetime, current_datetime),
             )
-            bay_predictions = forecast_bays(history_cursor.fetchall(), parking_slots, current_datetime)
+            dashboard_history = history_cursor.fetchall()
+            dashboard_history.extend(load_floor_seed_history(parking_slots, current_datetime))
+            bay_predictions = forecast_bays(dashboard_history, parking_slots, current_datetime)
             if bay_predictions:
                 predicted_occupancy = int(round(sum(
                     bay["occupied_probability"] for bay in bay_predictions
@@ -3256,6 +3705,7 @@ def home():
         total_slots - predicted_occupancy - reserved_slots,
         0
     )
+    predicted_reserved = reserved_slots
 
     predicted_percentage = round(
         (
@@ -3308,6 +3758,8 @@ def home():
 
         predicted_available=predicted_available,
 
+        predicted_reserved=predicted_reserved,
+
         predicted_percentage=predicted_percentage,
 
         prediction_status=prediction_status,
@@ -3353,6 +3805,9 @@ def parking_status():
             dictionary=True
         )
 
+        ensure_fixed_floor_capacity(cursor)
+        connection.commit()
+
         cursor.execute(
             """
             SELECT *
@@ -3362,6 +3817,50 @@ def parking_status():
         )
 
         parking_slots = cursor.fetchall()
+
+        now = datetime.now()
+        cursor.execute(
+            """SELECT r.slot_id, r.vehicle_number,
+                      (SELECT COUNT(*) FROM parking_entries e
+                       WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count
+               FROM reservations r
+               WHERE r.status = 'active'
+                 AND r.booking_start IS NOT NULL AND r.booking_end IS NOT NULL
+                 AND r.booking_start <= %s AND r.booking_end > %s""",
+            (now, now),
+        )
+        live_bookings = cursor.fetchall()
+        slots_by_id = {int(slot["id"]): slot for slot in parking_slots}
+        vehicle_inside_slot_ids = set()
+        for booking in live_bookings:
+            slot = slots_by_id.get(int(booking["slot_id"]))
+            if slot is None:
+                continue
+            if int(booking.get("inside_count") or 0):
+                vehicle_inside_slot_ids.add(int(booking["slot_id"]))
+                slot["status"] = "occupied"
+                slot["vehicle_number"] = booking.get("vehicle_number")
+            else:
+                slot["status"] = "reserved"
+
+        cursor.execute(
+            """SELECT r.slot_id, MIN(r.booking_start) AS next_booking_start,
+                      MAX(r.booking_start < DATE_ADD(%s, INTERVAL 1 HOUR)
+                          AND r.booking_end > %s) AS conflicts_next_hour
+               FROM reservations r
+               WHERE r.status = 'active'
+                 AND r.booking_start > %s AND r.booking_end > %s
+               GROUP BY r.slot_id""",
+            (now, now, now, now),
+        )
+        for booking in cursor.fetchall():
+            slot = slots_by_id.get(int(booking["slot_id"]))
+            if slot is not None:
+                next_start = booking.get("next_booking_start")
+                slot["upcoming_booking_start"] = next_start.strftime("%Y-%m-%dT%H:%M:%S") if next_start else None
+                slot["booking_conflicts_next_hour"] = bool(booking.get("conflicts_next_hour"))
+                if int(booking["slot_id"]) not in vehicle_inside_slot_ids:
+                    slot["status"] = "reserved"
 
     except mysql.connector.Error as e:
 
@@ -3529,19 +4028,59 @@ def smart_insights():
         live_occupied_slots = sum(
             str(slot.get("status") or "").lower() == "occupied" for slot in slots
         )
-        live_reserved_slots = sum(
-            str(slot.get("status") or "").lower() == "reserved" for slot in slots
+        target_end = target_datetime + timedelta(hours=1)
+        booking_connection = booking_cursor = None
+        target_reserved_ids = set()
+        try:
+            booking_connection = get_db_connection()
+            booking_cursor = booking_connection.cursor(dictionary=True)
+            booking_cursor.execute(
+                """SELECT DISTINCT r.slot_id,
+                          (SELECT COUNT(*) FROM parking_entries e
+                           WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count
+                   FROM reservations r
+                   WHERE r.status = 'active'
+                     AND r.booking_start < %s AND r.booking_end > %s""",
+                (target_end, target_datetime),
+            )
+            target_reserved_ids = {
+                int(row["slot_id"]) for row in booking_cursor.fetchall()
+                if not int(row.get("inside_count") or 0)
+            }
+        finally:
+            if booking_cursor is not None:
+                booking_cursor.close()
+            if booking_connection is not None:
+                try:
+                    if booking_connection.is_connected():
+                        booking_connection.close()
+                except Exception:
+                    pass
+
+        live_occupied_ids = {
+            int(slot["id"]) for slot in slots
+            if str(slot.get("status") or "").lower() == "occupied"
+        }
+        target_reserved_ids.difference_update(live_occupied_ids)
+        forecastable_predictions = [
+            bay for bay in bay_predictions
+            if int(bay["slot_id"]) not in target_reserved_ids
+        ]
+        expected_occupancy = sum(bay["occupied_probability"] for bay in forecastable_predictions)
+        predicted_reserved = len(target_reserved_ids)
+        predicted_occupancy = min(
+            max(0, capacity - predicted_reserved),
+            max(live_occupied_slots, int(round(expected_occupancy))),
         )
-        expected_occupancy = sum(
-            bay["occupied_probability"] for bay in bay_predictions
-        )
-        predicted_occupancy = min(capacity, max(live_occupied_slots, int(round(expected_occupancy))))
+        predicted_available = max(0, capacity - predicted_occupancy - predicted_reserved)
         next_prediction = {
             "predicted_occupancy": predicted_occupancy,
-            "predicted_available": max(0, capacity - predicted_occupancy - live_reserved_slots),
+            "predicted_reserved": predicted_reserved,
+            "predicted_available": predicted_available,
             "predicted_percentage": round(100 * predicted_occupancy / capacity, 1) if capacity else 0,
             "total_slots": capacity,
             "expected_occupied": round(expected_occupancy, 2),
+            "target_datetime": target_datetime.strftime("%Y-%m-%d %H:%M"),
         }
 
         # -----------------------------------------------------
@@ -3658,6 +4197,10 @@ def smart_insights():
 @login_required
 def reservation_qr(reservation_id):
 
+    # QR-based manual entry is retired; bookings are managed on the live dashboard.
+    flash("QR parking passes are no longer used. Manage bookings from the dashboard.", "info")
+    return redirect(url_for("home"))
+
     connection = None
     cursor = None
 
@@ -3680,8 +4223,12 @@ def reservation_qr(reservation_id):
                 r.vehicle_number,
                 r.customer_name,
                 r.reservation_time,
+                r.booking_start,
+                r.booking_end,
                 r.status,
-                p.slot_number
+                p.slot_number,
+                p.location_name,
+                p.floor_name
             FROM reservations r
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id
@@ -3707,6 +4254,13 @@ def reservation_qr(reservation_id):
             return redirect(
                 url_for("reservations")
             )
+
+        booking_period = (
+            f"{reservation['booking_start']:%d %b %Y, %H:%M} – "
+            f"{reservation['booking_end']:%H:%M}"
+            if reservation.get("booking_start") and reservation.get("booking_end")
+            else "Legacy booking (no scheduled time)"
+        )
 
         # =========================================================
         # CREATE SIGNED QR TOKEN
@@ -3981,6 +4535,11 @@ def reservation_qr(reservation_id):
             </div>
 
             <div class="detail">
+                <span>Location / Floor</span>
+                <strong>{reservation.get('location_name') or 'Main Location'} · {reservation.get('floor_name') or 'Ground Floor'}</strong>
+            </div>
+
+            <div class="detail">
                 <span>Vehicle</span>
                 <strong>{vehicle_number}</strong>
             </div>
@@ -3996,8 +4555,8 @@ def reservation_qr(reservation_id):
             </div>
 
             <div class="detail" style="grid-column: 1 / -1;">
-                <span>Reservation Time</span>
-                <strong>{reservation_time}</strong>
+                <span>Booked for</span>
+                <strong>{booking_period}</strong>
             </div>
 
         </div>
@@ -4127,20 +4686,6 @@ def reserve(slot_number, slot_id=None):
         # -------------------------------------------------
 
         if request.method == "GET":
-
-            if str(
-                slot["status"]
-            ).lower() != "available":
-
-                flash(
-                    f"Slot {slot_number} is not available.",
-                    "error"
-                )
-
-                return redirect(
-                    url_for("reservations")
-                )
-
             return render_template(
                 "reserve.html",
                 slot=slot,
@@ -4162,6 +4707,23 @@ def reserve(slot_number, slot_id=None):
             .strip()
             .upper()
         )
+
+        booking_start_value = request.form.get("booking_start", "").strip()
+        try:
+            booking_start = datetime.strptime(booking_start_value, "%Y-%m-%dT%H:%M")
+            duration_hours = int(request.form.get("duration_hours", "1"))
+            if duration_hours < 1 or duration_hours > 12:
+                raise ValueError("Choose a duration from 1 to 12 hours.")
+            booking_end = booking_start + timedelta(hours=duration_hours)
+            current_time = datetime.now()
+            if booking_start < current_time - timedelta(minutes=1):
+                raise ValueError("Choose a booking time that has not passed.")
+            if booking_start > current_time + timedelta(days=30):
+                raise ValueError("Bookings can be made up to 30 days ahead.")
+        except ValueError as error:
+            flash(str(error) or "Choose a valid booking date and time.", "error")
+            return render_template("reserve.html", slot=slot,
+                                   user_name=session.get("user_name", ""))
 
         # IMPORTANT: use the name entered in the reservation form.
         # Do NOT use the logged-in user's session name here.
@@ -4263,58 +4825,55 @@ def reserve(slot_number, slot_id=None):
             )
 
         # -------------------------------------------------
-        # CHECK CURRENT SLOT STATUS
-        # -------------------------------------------------
-
-        if str(
-            locked_slot["status"]
-        ).lower() != "available":
-
-            connection.rollback()
-
-            flash(
-                f"Sorry, slot {slot_number} is no longer available.",
-                "error"
-            )
-
-            return redirect(
-                url_for("reservations")
-            )
-
-        # -------------------------------------------------
-        # UPDATE PARKING SLOT
+        # Prevent overlapping bookings for this bay. The row lock above
+        # serializes competing requests for the same parking bay.
         # -------------------------------------------------
 
         cursor.execute(
-            """
-            UPDATE parking_slots
-            SET
-                status = 'reserved',
-                vehicle_number = %s,
-                reserved_by = %s,
-                reserved_at = NOW()
-            WHERE id = %s
-            AND status = 'available'
-            """,
-            (
-                vehicle_number,
-                customer_name,
-                locked_slot["id"]
-            )
+            """SELECT id
+               FROM reservations
+               WHERE slot_id = %s AND status = 'active'
+                 AND booking_start < %s AND booking_end > %s
+               LIMIT 1 FOR UPDATE""",
+            (locked_slot["id"], booking_end, booking_start),
+        )
+        overlapping_reservation = cursor.fetchone()
+        is_booking_now = booking_start <= current_time < booking_end
+        legacy_slot_busy = (
+            is_booking_now
+            and str(locked_slot.get("status") or "").lower() != "available"
         )
 
-        if cursor.rowcount != 1:
+        if overlapping_reservation is not None or legacy_slot_busy:
 
             connection.rollback()
 
             flash(
-                "The slot could not be reserved. Please try again.",
+                f"Bay {slot_number} is already booked or unavailable for that time. Choose another time or floor.",
                 "error"
             )
 
-            return redirect(
-                url_for("reservations")
+            return render_template(
+                "reserve.html",
+                slot=slot,
+                user_name=session.get("user_name", ""),
             )
+
+        # Future appointments do not change the live status. Active bookings
+        # are reflected as reserved by the status API during their time window.
+        if is_booking_now:
+            cursor.execute(
+                """UPDATE parking_slots
+                   SET status = 'reserved', vehicle_number = %s,
+                       reserved_by = %s, reserved_at = NOW()
+                   WHERE id = %s AND status = 'available'""",
+                (vehicle_number, customer_name, locked_slot["id"]),
+            )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                flash("This bay is no longer free right now. Choose a future time or another bay.", "error")
+                return render_template("reserve.html", slot=slot,
+                                       user_name=session.get("user_name", ""))
 
         # -------------------------------------------------
         # INSERT RESERVATION RECORD
@@ -4328,6 +4887,8 @@ def reserve(slot_number, slot_id=None):
                 vehicle_number,
                 customer_name,
                 reservation_time,
+                booking_start,
+                booking_end,
                 status,
                 owner_user_id
             )
@@ -4337,6 +4898,8 @@ def reserve(slot_number, slot_id=None):
                 %s,
                 %s,
                 NOW(),
+                %s,
+                %s,
                 'active',
                 %s
             )
@@ -4345,6 +4908,8 @@ def reserve(slot_number, slot_id=None):
                 locked_slot["id"],
                 vehicle_number,
                 customer_name,
+                booking_start,
+                booking_end,
                 session["user_id"]
             )
         )
@@ -4370,16 +4935,11 @@ def reserve(slot_number, slot_id=None):
         print()
 
         flash(
-            f"Slot {slot_number} reserved successfully.",
+            f"Bay {slot_number} at {locked_slot.get('location_name')} · {locked_slot.get('floor_name')} booked for {booking_start:%d %b %Y, %H:%M}.",
             "success"
         )
 
-        return redirect(
-            url_for(
-                "reservation_qr",
-                reservation_id=reservation_id
-            )
-        )
+        return redirect(url_for("home"))
 
     except mysql.connector.Error as e:
 
@@ -4527,6 +5087,8 @@ def reservations():
                 r.vehicle_number,
                 r.customer_name,
                 r.reservation_time,
+                r.booking_start,
+                r.booking_end,
                 r.status,
                 r.owner_user_id,
                 p.slot_number,
@@ -4720,6 +5282,8 @@ def reservations():
 )
 def verify_qr(reservation_id):
 
+    return "QR entry verification has been removed. Use the live parking dashboard.", 410
+
     token = request.args.get("token", "")
 
     if not verify_qr_token(reservation_id, token):
@@ -4746,6 +5310,8 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
 
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
 
         cursor.execute(
             """
@@ -4755,8 +5321,12 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
                 r.vehicle_number,
                 r.customer_name,
                 r.reservation_time,
+                r.booking_start,
+                r.booking_end,
                 r.status,
-                p.slot_number
+                p.slot_number,
+                p.location_name,
+                p.floor_name
             FROM reservations r
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id
@@ -4788,9 +5358,22 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
         reservation_status = str(reservation.get("status") or "").lower()
         tracking_status = str(entry_record.get("status") if entry_record else "") .lower()
 
+        booking_window_open = (
+            reservation.get("booking_start") is None
+            or (
+                reservation.get("booking_start") <= datetime.now()
+                < reservation.get("booking_end")
+            )
+        )
+        booking_period = (
+            f"{reservation['booking_start']:%d %b %Y, %H:%M} – {reservation['booking_end']:%H:%M}"
+            if reservation.get("booking_start") and reservation.get("booking_end")
+            else "Legacy booking"
+        )
         can_enter = (
             reservation_status == "active"
             and entry_record is None
+            and booking_window_open
         )
 
         can_exit = (
@@ -4806,6 +5389,12 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
         elif reservation_status == "completed":
             message = "This reservation has already been completed."
             badge = "✓ COMPLETED"
+        elif reservation_status == "active" and reservation.get("booking_start") and datetime.now() < reservation.get("booking_start"):
+            message = f"Entry opens at {reservation['booking_start']:%d %b %Y, %H:%M}."
+            badge = "⏳ BOOKING NOT STARTED"
+        elif reservation_status == "active" and reservation.get("booking_end") and datetime.now() >= reservation.get("booking_end") and entry_record is None:
+            message = "The booking window has ended. Contact the parking administrator."
+            badge = "⚠️ BOOKING WINDOW ENDED"
         elif can_enter:
             message = "Reservation verified. Vehicle can enter the parking area."
             badge = "✓ ENTRY ALLOWED"
@@ -4859,6 +5448,8 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
 <div class="details">
 <div class="detail"><span>Booking ID</span><strong>SP-{reservation_id:05d}</strong></div>
 <div class="detail"><span>Parking Slot</span><strong>{reservation.get('slot_number') or 'N/A'}</strong></div>
+<div class="detail"><span>Location / Floor</span><strong>{reservation.get('location_name') or 'Main Location'} · {reservation.get('floor_name') or 'Ground Floor'}</strong></div>
+<div class="detail"><span>Booked for</span><strong>{booking_period}</strong></div>
 <div class="detail"><span>Vehicle</span><strong>{reservation.get('vehicle_number') or 'N/A'}</strong></div>
 <div class="detail"><span>Customer</span><strong>{reservation.get('customer_name') or 'N/A'}</strong></div>
 <div class="detail"><span>Reservation Status</span><strong>{reservation_status.upper()}</strong></div>
@@ -4896,6 +5487,8 @@ body{font-family:Segoe UI,Arial,sans-serif;background:#f3f4f6;min-height:100vh;d
 )
 def qr_entry(reservation_id):
 
+    return "Manual QR entry has been removed.", 410
+
     token = request.form.get("token", "")
 
     if not verify_qr_token(reservation_id, token):
@@ -4907,6 +5500,8 @@ def qr_entry(reservation_id):
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
         connection.start_transaction()
 
         cursor.execute(
@@ -4917,6 +5512,8 @@ def qr_entry(reservation_id):
                 r.vehicle_number,
                 r.customer_name,
                 r.status,
+                r.booking_start,
+                r.booking_end,
                 p.slot_number,
                 p.status AS slot_status
             FROM reservations r
@@ -4937,6 +5534,22 @@ def qr_entry(reservation_id):
         if str(reservation.get("status") or "").lower() != "active":
             connection.rollback()
             return "Entry denied: reservation is not active.", 400
+
+        if reservation.get("booking_start") and not (
+            reservation["booking_start"] <= datetime.now() < reservation["booking_end"]
+        ):
+            connection.rollback()
+            return f"Entry is only allowed between {reservation['booking_start']:%d %b %Y, %H:%M} and {reservation['booking_end']:%H:%M}.", 400
+
+        if (
+            reservation.get("booking_start")
+            and str(reservation.get("slot_status") or "").lower() == "available"
+        ):
+            cursor.execute(
+                "UPDATE parking_slots SET status = 'reserved' WHERE id = %s AND status = 'available'",
+                (reservation["slot_id"],),
+            )
+            reservation["slot_status"] = "reserved"
 
         if str(reservation.get("slot_status") or "").lower() != "reserved":
             connection.rollback()
@@ -5008,6 +5621,8 @@ def qr_entry(reservation_id):
     methods=["POST"]
 )
 def qr_exit(reservation_id):
+
+    return "Manual QR exit has been removed.", 410
 
     token = request.form.get("token", "")
 
@@ -5154,11 +5769,18 @@ def cancel_reservation(
 
         connection = get_db_connection()
 
+        # Buffer metadata query results used by the schema helper below.
         cursor = connection.cursor(
-            dictionary=True
+            dictionary=True,
+            buffered=True,
         )
 
         ensure_reservation_owner_column(cursor)
+
+        # Schema checks may issue ALTER TABLE on older databases (which cause
+        # an implicit commit in MySQL). End that setup phase before locking a
+        # reservation so cancellation always starts with a clean transaction.
+        connection.commit()
 
         connection.start_transaction()
 
@@ -5176,7 +5798,10 @@ def cancel_reservation(
                     customer_name,
                     reservation_time,
                     status,
-                    owner_user_id
+                    owner_user_id,
+                    (SELECT COUNT(*) FROM parking_entries e
+                     WHERE e.reservation_id = reservations.id
+                       AND e.status = 'inside') AS inside_count
                 FROM reservations
                 WHERE id = %s
                 AND status = 'active'
@@ -5194,7 +5819,10 @@ def cancel_reservation(
                     customer_name,
                     reservation_time,
                     status,
-                    owner_user_id
+                    owner_user_id,
+                    (SELECT COUNT(*) FROM parking_entries e
+                     WHERE e.reservation_id = reservations.id
+                       AND e.status = 'inside') AS inside_count
                 FROM reservations
                 WHERE id = %s
                 AND owner_user_id = %s
@@ -5218,6 +5846,14 @@ def cancel_reservation(
             return redirect(
                 url_for("reservations")
             )
+
+        if int(reservation.get("inside_count") or 0) > 0:
+            connection.rollback()
+            flash(
+                "This booking cannot be cancelled while its vehicle is inside.",
+                "error"
+            )
+            return redirect(url_for("reservations"))
 
         # -------------------------------------------------
         # CANCEL RESERVATION
@@ -5246,25 +5882,67 @@ def cancel_reservation(
                 url_for("reservations")
             )
 
-        # -------------------------------------------------
-        # FREE SLOT
-        # -------------------------------------------------
+        # Reconcile the bay from remaining active reservations. Do not rely on
+        # its old parking_slots.status: that value may be a dataset snapshot,
+        # so a cancelled future booking can otherwise leave the bay reserved.
+        cursor.execute(
+            """
+            SELECT r.vehicle_number, r.customer_name, r.booking_start, r.booking_end,
+                   (SELECT COUNT(*) FROM parking_entries e
+                    WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count
+            FROM reservations r
+            WHERE r.slot_id = %s AND r.status = 'active'
+            ORDER BY r.booking_start IS NULL DESC, r.booking_start ASC, r.id ASC
+            FOR UPDATE
+            """,
+            (reservation["slot_id"],)
+        )
+        remaining_reservations = cursor.fetchall()
+        now = datetime.now()
+        inside_reservation = next(
+            (item for item in remaining_reservations if int(item.get("inside_count") or 0) > 0),
+            None,
+        )
+        current_reservation = next(
+            (item for item in remaining_reservations
+             if item.get("booking_start") and item.get("booking_end")
+             and item["booking_start"] <= now < item["booking_end"]),
+            None,
+        )
+        other_reservation = next(
+            (item for item in remaining_reservations
+             if not item.get("booking_start") or not item.get("booking_end")
+             or item["booking_end"] > now),
+            None,
+        )
+
+        if inside_reservation:
+            slot_status = "occupied"
+            slot_vehicle = inside_reservation.get("vehicle_number")
+            slot_reserved_by = inside_reservation.get("customer_name")
+        elif current_reservation or other_reservation:
+            slot_status = "reserved"
+            active = current_reservation or other_reservation
+            slot_vehicle = active.get("vehicle_number")
+            slot_reserved_by = active.get("customer_name")
+        else:
+            slot_status = "available"
+            slot_vehicle = None
+            # Keep an hourly-simulator override so this cancellation remains
+            # visible until the next dataset refresh instead of being
+            # immediately replaced by the same historical occupied sample.
+            slot_reserved_by = "Cancellation override"
 
         cursor.execute(
             """
             UPDATE parking_slots
-            SET
-                status = 'available',
-                vehicle_number = NULL,
-                reserved_by = NULL,
-                reserved_at = NULL
+            SET status = %s, vehicle_number = %s, reserved_by = %s,
+                reserved_at = NOW()
             WHERE id = %s
-            AND status = 'reserved'
             """,
-            (
-                reservation["slot_id"],
-            )
+            (slot_status, slot_vehicle, slot_reserved_by, reservation["slot_id"])
         )
+        print("Cancellation slot reconciliation:", reservation["slot_id"], "->", slot_status)
 
         connection.commit()
 
@@ -5285,7 +5963,7 @@ def cancel_reservation(
         )
 
         return redirect(
-            url_for("reservations")
+            url_for("home")
         )
 
     except mysql.connector.Error as e:
@@ -5361,307 +6039,12 @@ def cancel_reservation(
 
 
 # =========================================================
-# AI PREDICTION PAGE
-# =========================================================
-
-@app.route(
-    "/prediction",
-    methods=["GET", "POST"]
-)
+# LEGACY HISTORICAL FORECAST URL
+# Keep old bookmarks working by directing users to the current floor/bay AI page.
+@app.route("/prediction", methods=["GET", "POST"])
 @login_required
 def prediction():
-
-    now = (
-        datetime.now().replace(
-            minute=0,
-            second=0,
-            microsecond=0
-        )
-    )
-
-    start_datetime = now
-    end_datetime = now
-
-    forecast_results = []
-
-    error_message = None
-
-    history_df = (
-        get_all_hourly_history()
-    )
-
-    if request.method == "POST":
-
-        start_value = (
-            request.form.get(
-                "start_datetime",
-                ""
-            )
-            .strip()
-        )
-
-        end_value = (
-            request.form.get(
-                "end_datetime",
-                ""
-            )
-            .strip()
-        )
-
-        print()
-        print(
-            "=============================================="
-        )
-        print(
-            "MULTI-HOUR PREDICTION FORM"
-        )
-        print(
-            "=============================================="
-        )
-
-        print(
-            "Start:",
-            start_value
-        )
-
-        print(
-            "End:",
-            end_value
-        )
-
-        if (
-            not start_value
-            or
-            not end_value
-        ):
-
-            error_message = (
-                "Please select both start and end date/time."
-            )
-
-        else:
-
-            try:
-
-                start_datetime = datetime.strptime(
-                    start_value,
-                    "%Y-%m-%dT%H:%M"
-                )
-
-                end_datetime = datetime.strptime(
-                    end_value,
-                    "%Y-%m-%dT%H:%M"
-                )
-
-            except ValueError:
-
-                error_message = (
-                    "Invalid date/time format."
-                )
-
-        if error_message is None:
-
-            if end_datetime < start_datetime:
-
-                error_message = (
-                    "End date/time must be after "
-                    "the start date/time."
-                )
-
-            else:
-
-                duration_hours = (
-                    end_datetime -
-                    start_datetime
-                ).total_seconds() / 3600
-
-                if duration_hours > 168:
-
-                    error_message = (
-                        "Prediction range cannot exceed "
-                        "7 days."
-                    )
-
-        if error_message is None:
-
-            forecast_results = (
-                predict_occupancy_range(
-                    start_datetime,
-                    end_datetime,
-                    history_df
-                )
-            )
-
-            if not forecast_results:
-
-                error_message = (
-                    "Could not generate prediction. "
-                    "Make sure historical parking data "
-                    "and the ML model are available."
-                )
-
-        print(
-            "=============================================="
-        )
-
-        print()
-
-    if not history_df.empty:
-
-        history_chart = (
-            history_df.tail(24)
-        )
-
-    else:
-
-        history_chart = history_df
-
-    chart_labels = []
-    chart_values = []
-
-    if not history_chart.empty:
-
-        for _, row in (
-            history_chart.iterrows()
-        ):
-
-            dt = row[
-                "hour_start"
-            ]
-
-            chart_labels.append(
-                dt.strftime(
-                    "%Y-%m-%d %H:%M"
-                )
-            )
-
-            chart_values.append(
-                clean_occupancy(
-                    row[
-                        "occupied_slots"
-                    ]
-                )
-            )
-
-    average_occupancy = 0
-    peak_occupancy = 0
-    peak_time = ""
-
-    minimum_occupancy = TOTAL_SLOTS
-    minimum_time = ""
-
-    if forecast_results:
-
-        occupancy_values = [
-
-            item[
-                "predicted_occupancy"
-            ]
-
-            for item in forecast_results
-        ]
-
-        average_occupancy = round(
-            float(
-                np.mean(
-                    occupancy_values
-                )
-            ),
-            1
-        )
-
-        peak_occupancy = max(
-            occupancy_values
-        )
-
-        minimum_occupancy = min(
-            occupancy_values
-        )
-
-        for item in forecast_results:
-
-            if (
-                item[
-                    "predicted_occupancy"
-                ]
-                ==
-                peak_occupancy
-            ):
-
-                peak_time = (
-                    item[
-                        "datetime"
-                    ]
-                )
-
-                break
-
-        for item in forecast_results:
-
-            if (
-                item[
-                    "predicted_occupancy"
-                ]
-                ==
-                minimum_occupancy
-            ):
-
-                minimum_time = (
-                    item[
-                        "datetime"
-                    ]
-                )
-
-                break
-
-    return render_template(
-
-        "prediction.html",
-
-        history=(
-            history_chart.to_dict(
-                "records"
-            )
-            if not history_chart.empty
-            else []
-        ),
-
-        chart_labels=chart_labels,
-
-        chart_values=chart_values,
-
-        forecast_results=forecast_results,
-
-        average_occupancy=average_occupancy,
-
-        peak_occupancy=peak_occupancy,
-
-        peak_time=peak_time,
-
-        minimum_occupancy=minimum_occupancy,
-
-        minimum_time=minimum_time,
-
-        total_slots=TOTAL_SLOTS,
-
-        model_r2=MODEL_R2,
-
-        model_r2_percentage=MODEL_R2_PERCENTAGE,
-
-        model_mae=MODEL_MAE,
-
-        model_rmse=MODEL_RMSE,
-
-        start_datetime=start_datetime.strftime(
-            "%Y-%m-%dT%H:%M"
-        ),
-
-        end_datetime=end_datetime.strftime(
-            "%Y-%m-%dT%H:%M"
-        ),
-
-        error_message=error_message
-    )
+    return redirect(url_for("multi_site_prediction"))
 
 
 # =========================================================
@@ -6054,8 +6437,23 @@ if __name__ == "__main__":
         "Mobile/LAN URL: http://" + current_lan_ip + ":5000"
     )
 
+    debug_enabled = os.environ.get("FLASK_DEBUG", "0").strip().lower() in {"1", "true", "yes"}
+    simulator_enabled = os.environ.get("PARKING_SIMULATOR_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    is_debug_reloader_child = os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+    if simulator_enabled and (not debug_enabled or is_debug_reloader_child):
+        from sensor_simulator import run_forever
+
+        threading.Thread(
+            target=run_forever,
+            name="parking-sensor-simulator",
+            daemon=True,
+        ).start()
+        print("Dataset-driven live parking simulation: hourly updates")
+    elif not simulator_enabled:
+        print("Dataset-driven live parking simulation: disabled by PARKING_SIMULATOR_ENABLED")
+
     app.run(
         host="0.0.0.0",
         port=5000,
-        debug=os.environ.get("FLASK_DEBUG", "0").strip().lower() in {"1", "true", "yes"}
+        debug=debug_enabled
     )

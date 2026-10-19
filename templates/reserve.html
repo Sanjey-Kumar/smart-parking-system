@@ -201,6 +201,29 @@
             background: #fff;
         }
 
+        .form-group input.booking-field,
+        .form-group select.booking-field {
+            width: 100%;
+            padding: 13px;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            font-size: 15px;
+            background: #fff;
+        }
+
+        .booking-advice {
+            display: none;
+            margin: 10px 0 22px;
+            padding: 14px 16px;
+            border: 1px solid #bfdbfe;
+            border-radius: 10px;
+            background: #eff6ff;
+            color: #1e3a8a;
+            font-size: 13px;
+            line-height: 1.55;
+        }
+        .booking-advice a { color:#1d4ed8; font-weight:700; }
+
         .form-group input:focus {
             border-color: #2563eb;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
@@ -311,6 +334,7 @@
         }
 
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='parking-ui.css') }}">
 
 </head>
 
@@ -347,9 +371,26 @@
 
     <span>|</span>
 
+    <a href="{{ url_for('multi_site_prediction') }}">
+        🤖 AI Prediction
+    </a>
+
+    <span>|</span>
+
     <a href="{{ url_for('reservations') }}">
         📋 Reservation History
     </a>
+
+    <span>|</span>
+
+    <a href="{{ url_for('entry_exit_history') }}">
+        🕘 Entry / Exit History
+    </a>
+
+    {% if session.get("is_admin") %}
+    <span>|</span>
+    <a href="{{ url_for('parking_layout_admin') }}">🅿️ Parking Layout</a>
+    {% endif %}
 
 </div>
 
@@ -420,7 +461,7 @@
             </h2>
 
             <p>
-                Enter your details to reserve this parking slot.
+                Choose your date and time. We’ll check floor bookings and suggest a suitable bay or time.
             </p>
 
         </div>
@@ -444,9 +485,7 @@
 
             <span class="available-text">{{ slot.location_name or 'Main Location' }} · {{ slot.floor_name or 'Ground Floor' }}</span>
 
-            <span class="available-text">
-                ● Available for Reservation
-            </span>
+            <span class="available-text" style="color:{% if slot.status|string|lower == 'available' %}#16a34a{% elif slot.status|string|lower == 'reserved' %}#b45309{% else %}#b91c1c{% endif %}">Live status: {{ slot.status|title }}</span>
 
         </div>
 
@@ -460,6 +499,23 @@
             action="{{ url_for('reserve_by_id', slot_id=slot.id) }}"
         >
 
+
+            <div class="form-group">
+                <label for="booking_start">Booking date and start time</label>
+                <input class="booking-field" type="datetime-local" id="booking_start" name="booking_start" required value="{{ request.form.get('booking_start', request.args.get('booking_start', '')) }}">
+                <div class="form-help">Choose when you need the bay. A future booking does not change its current live status.</div>
+            </div>
+
+            <div class="form-group">
+                <label for="duration_hours">Parking duration</label>
+                <select class="booking-field" id="duration_hours" name="duration_hours">
+                    {% for hours in [1, 2, 3, 4, 6, 8, 12] %}
+                    <option value="{{ hours }}" {% if request.form.get('duration_hours', request.args.get('duration_hours', '1'))|int == hours %}selected{% endif %}>{{ hours }} hour{% if hours != 1 %}s{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div id="bookingAdvice" class="booking-advice" role="status" aria-live="polite"></div>
 
             <!-- VEHICLE NUMBER -->
 
@@ -479,6 +535,7 @@
                         type="text"
                         id="vehicle_number"
                         name="vehicle_number"
+                        value="{{ request.form.get('vehicle_number', '') }}"
                         placeholder="TN 00 AB 0000"
                         maxlength="15"
                         autocomplete="off"
@@ -582,6 +639,78 @@
     Real-Time Monitoring • Reservation • AI Prediction
 
 </footer>
+
+<script>
+(() => {
+    const startInput = document.getElementById("booking_start");
+    const durationInput = document.getElementById("duration_hours");
+    const advice = document.getElementById("bookingAdvice");
+    const query = new URLSearchParams(window.location.search);
+    const nextHour = new Date();
+    nextHour.setMinutes(0, 0, 0);
+    nextHour.setHours(nextHour.getHours() + 1);
+    const asLocal = value => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    startInput.min = asLocal(new Date());
+    if (!startInput.value) startInput.value = query.get("booking_start") || asLocal(nextHour);
+
+    let timer;
+    async function checkTime() {
+        if (!startInput.value) return;
+        advice.style.display = "block";
+        advice.textContent = "Checking this floor’s bookings and AI availability forecast…";
+        const params = new URLSearchParams({
+            location: {{ (slot.location_name or 'Main Location')|tojson }},
+            floor: {{ (slot.floor_name or 'Ground Floor')|tojson }},
+            start: startInput.value,
+            duration: durationInput.value,
+            slot_id: {{ slot.id|tojson }}
+        });
+        try {
+            const response = await fetch(`/api/booking-advice?${params}`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "Could not check availability.");
+            const suggestion = data.suggested_booking;
+            if (data.selected_slot_booked) {
+                let text = "This bay is already booked for the selected time.";
+                if (suggestion) {
+                    const when = new Date(suggestion.booking_start).toLocaleString();
+                    const link = `/reserve-id/${suggestion.slot_id}?booking_start=${encodeURIComponent(suggestion.booking_start)}&duration_hours=${data.duration_hours}`;
+                    advice.replaceChildren(document.createTextNode(`${text} Suggested: ${suggestion.slot_number}, ${when} (${Math.round(suggestion.availability_probability * 100)}% predicted free; ${suggestion.prediction_source}). `));
+                    const anchor = document.createElement("a");
+                    anchor.href = link;
+                    anchor.textContent = "Use this suggestion";
+                    advice.append(anchor);
+                    return;
+                }
+                advice.textContent = `${text} No suitable bay/time was found in the next 7 days.`;
+                return;
+            }
+            if (data.available_now) {
+                const probability = suggestion ? Math.round(suggestion.availability_probability * 100) : 0;
+                advice.textContent = `No other booking conflicts with this bay. AI estimates it is ${probability}% likely to be free at the selected time.`;
+                return;
+            }
+            if (suggestion) {
+                const when = new Date(suggestion.booking_start).toLocaleString();
+                const link = `/reserve-id/${suggestion.slot_id}?booking_start=${encodeURIComponent(suggestion.booking_start)}&duration_hours=${data.duration_hours}`;
+                advice.replaceChildren(document.createTextNode(`This bay is not free at the selected time. Suggested: Bay ${suggestion.slot_number}, ${when} (${Math.round(suggestion.availability_probability * 100)}% predicted free; ${suggestion.prediction_source}). `));
+                const anchor = document.createElement("a");
+                anchor.href = link;
+                anchor.textContent = "Use this suggestion";
+                advice.append(anchor);
+            } else {
+                advice.textContent = "No suitable time was found in the next 7 days. Try another floor or date.";
+            }
+        } catch (error) {
+            advice.textContent = error.message;
+        }
+    }
+    function scheduleCheck() { clearTimeout(timer); timer = setTimeout(checkTime, 250); }
+    startInput.addEventListener("change", scheduleCheck);
+    durationInput.addEventListener("change", scheduleCheck);
+    checkTime();
+})();
+</script>
 
 
 </body>

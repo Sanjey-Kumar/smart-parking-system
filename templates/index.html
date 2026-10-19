@@ -390,10 +390,19 @@
         .parking-map {
             display: grid;
 
-            grid-template-columns: repeat(5, 1fr);
+            grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
 
             gap: 14px;
         }
+
+        .parking-group { margin:0 0 22px; }
+        .parking-group:last-child { margin-bottom:0; }
+        .parking-filters { display:grid; grid-template-columns:minmax(220px, 360px); gap:12px; margin:0 0 18px; }
+        .parking-filters label { display:block; color:#64748b; font-size:11px; font-weight:800; margin-bottom:6px; }
+        .parking-filters select { width:100%; height:42px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#172033; font:inherit; }
+        .parking-group-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 10px; font-size:14px; }
+        .parking-group-title span { color:#64748b; font-size:11px; font-weight:600; }
+        .parking-empty { color:#64748b; text-align:center; padding:22px 10px; }
 
         .slot {
             min-height: 125px;
@@ -703,7 +712,7 @@
         .prediction-footer {
             display: grid;
 
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
 
             gap: 12px;
 
@@ -736,19 +745,26 @@
             font-size: 20px;
         }
 
-
-        /* =====================================================
-           LOWER SECTION
-        ===================================================== */
-
-        .lower-grid {
-            display: grid;
-
-            grid-template-columns: 1fr 1fr;
-
-            gap: 22px;
+        @media (max-width: 520px) {
+            .prediction-footer { gap: 8px; }
+            .prediction-stat { padding: 10px 8px; }
+            .prediction-stat strong { font-size: 17px; }
+            .prediction-stat span { font-size: 9px; }
+            .prediction-box { margin: 18px 0 16px; }
+            .prediction-value { font-size: 54px; }
+            .ai-card { padding: 20px; }
         }
 
+
+        /* =====================================================
+           DASHBOARD SIDE COLUMN
+        ===================================================== */
+
+        .dashboard-side {
+            display: flex;
+            flex-direction: column;
+            gap: 22px;
+        }
 
         /* =====================================================
            OCCUPANCY
@@ -847,93 +863,6 @@
 
 
         /* =====================================================
-           MODEL PERFORMANCE
-        ===================================================== */
-
-        .model-score {
-            display: flex;
-
-            align-items: center;
-
-            gap: 20px;
-        }
-
-        .score-circle {
-            width: 90px;
-            height: 90px;
-
-            border-radius: 50%;
-
-            border: 8px solid #dbeafe;
-
-            display: flex;
-
-            align-items: center;
-            justify-content: center;
-
-            flex-shrink: 0;
-        }
-
-        .score-circle strong {
-            font-size: 21px;
-
-            color: #2563eb;
-        }
-
-        .model-info {
-            flex: 1;
-        }
-
-        .model-info h4 {
-            font-size: 15px;
-
-            margin-bottom: 5px;
-        }
-
-        .model-info p {
-            font-size: 11px;
-
-            color: #6b7280;
-
-            line-height: 1.5;
-        }
-
-        .metrics {
-            display: grid;
-
-            grid-template-columns: repeat(2, 1fr);
-
-            gap: 10px;
-
-            margin-top: 18px;
-        }
-
-        .metric {
-            background: #f8fafc;
-
-            padding: 12px;
-
-            border-radius: 9px;
-        }
-
-        .metric span {
-            display: block;
-
-            font-size: 10px;
-
-            color: #6b7280;
-        }
-
-        .metric strong {
-            font-size: 17px;
-
-            margin-top: 3px;
-
-            display: block;
-        }
-
-
-        /* =====================================================
            FOOTER
         ===================================================== */
 
@@ -966,10 +895,6 @@
 
 
         @media (max-width: 800px) {
-
-            .lower-grid {
-                grid-template-columns: 1fr;
-            }
 
             .parking-map {
                 grid-template-columns: repeat(2, 1fr);
@@ -1051,6 +976,7 @@
         }
 
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='parking-ui.css') }}">
 
 </head>
 
@@ -1133,7 +1059,7 @@
         <!-- AI PREDICTION -->
 
         <a
-            href="{{ url_for('prediction') }}"
+            href="{{ url_for('multi_site_prediction') }}"
             class="nav-item">
 
             <span>🤖</span>
@@ -1141,12 +1067,6 @@
             AI Prediction
 
         </a>
-
-        <a href="{{ url_for('multi_site_prediction') }}" class="nav-item">
-            <span>🏢</span>
-            Locations & Floors
-        </a>
-
 
         <!-- RESERVATIONS -->
 
@@ -1382,7 +1302,7 @@
                     </div>
 
                     <div class="card-subtitle">
-                        Real-time status of all parking slots
+                        Live availability for all three floors. Choose a bay to check times and book it.
                     </div>
 
                 </div>
@@ -1399,98 +1319,10 @@
             </div>
 
 
-            <div
-                class="parking-map"
-                id="parkingGrid">
-
-
-                {% for slot in parking_slots %}
-
-                <div class="slot {{ slot.status }}">
-
-
-                    <div class="slot-top">
-
-                        <span class="slot-number">
-
-                        SLOT {{ slot.slot_number }} · {{ slot.location_name or 'Main Location' }} / {{ slot.floor_name or 'Ground Floor' }}
-
-                        </span>
-
-
-                        <span class="slot-status">
-
-                            {{ slot.status }}
-
-                        </span>
-
-                    </div>
-
-
-
-                    <div class="car-icon">
-
-
-                        {% if slot.status == 'available' %}
-
-                            🅿️
-
-                        {% elif slot.status == 'occupied' %}
-
-                            🚗
-
-                        {% else %}
-
-                            🔒
-
-                        {% endif %}
-
-
-                    </div>
-
-
-
-                    <div class="vehicle">
-
-
-                        {% if slot.status == 'occupied' %}
-
-                            {{ slot.vehicle_number or 'Vehicle parked' }}
-
-                        {% elif slot.status == 'reserved' %}
-
-                            Reserved
-
-                        {% else %}
-
-                            Free parking
-
-                        {% endif %}
-
-
-                    </div>
-
-
-
-                    {% if slot.status == 'available' %}
-
-                    <a
-                        href="{{ url_for('reserve_by_id', slot_id=slot.id) }}"
-                        class="reserve-button">
-
-                        Reserve & Get QR
-
-                    </a>
-
-                    {% endif %}
-
-
-                </div>
-
-                {% endfor %}
-
-
+            <div class="parking-filters" aria-label="Filter live parking bays">
+                <div><label for="parkingFloorFilter">Floor</label><select id="parkingFloorFilter"><option value="">All floors</option><option>Ground Floor</option><option>First Floor</option><option>Second Floor</option></select></div>
             </div>
+            <div id="parkingGrid" aria-live="polite"><div class="parking-empty">Loading live parking bays…</div></div>
 
         </div>
 
@@ -1500,6 +1332,7 @@
              AI PREDICTION
         ================================================= -->
 
+        <div class="dashboard-side">
         <div class="ai-card">
 
 
@@ -1518,7 +1351,7 @@
                     </h3>
 
                     <p>
-                        Random Forest prediction model
+                        Forecast for <span id="predictionTarget">the next hour</span>
                     </p>
 
                 </div>
@@ -1650,6 +1483,15 @@
 
                 <div class="prediction-stat">
 
+                    <span>Expected Reserved</span>
+
+                    <strong id="predictedReserved">{{ predicted_reserved }}</strong>
+
+                </div>
+
+
+                <div class="prediction-stat">
+
                     <span>
                         Parking Capacity
                     </span>
@@ -1669,18 +1511,8 @@
         </div>
 
 
-    </section>
 
-
-
-    <!-- =====================================================
-         LOWER INFORMATION
-    ===================================================== -->
-
-    <section class="lower-grid">
-
-
-        <!-- =================================================
+<!-- =================================================
              CURRENT OCCUPANCY
         ================================================= -->
 
@@ -1782,7 +1614,7 @@
 
                     <span class="legend-dot dot-red"></span>
 
-                    Occupied
+                    Occupied <strong id="currentOccupiedCount">{{ occupied_slots }}</strong>
 
                 </div>
 
@@ -1791,7 +1623,7 @@
 
                     <span class="legend-dot dot-green"></span>
 
-                    Available
+                    Available <strong id="currentAvailableCount">{{ available_slots }}</strong>
 
                 </div>
 
@@ -1800,7 +1632,7 @@
 
                     <span class="legend-dot dot-orange"></span>
 
-                    Reserved
+                    Reserved <strong id="currentReservedCount">{{ reserved_slots }}</strong>
 
                 </div>
 
@@ -1810,168 +1642,11 @@
 
         </div>
 
-
-
-        <!-- =================================================
-             MODEL PERFORMANCE
-        ================================================= -->
-
-        <div class="card">
-
-
-            <div class="card-header">
-
-                <div>
-
-                    <div class="card-title">
-                        AI Model Performance
-                    </div>
-
-                    <div class="card-subtitle">
-                        Current prediction model evaluation
-                    </div>
-
-                </div>
-
-            </div>
-
-
-
-            <div class="model-score">
-
-
-                <div class="score-circle">
-
-                    <strong>
-
-                        {{
-                            (model_r2 * 100)
-                            | round(1)
-                        }}%
-
-                    </strong>
-
-                </div>
-
-
-
-                <div class="model-info">
-
-                    <h4>
-                        Random Forest Regressor
-                    </h4>
-
-                    <p>
-
-                        The model analyzes historical parking
-                        patterns, time-based features and
-                        occupancy trends.
-
-                    </p>
-
-                </div>
-
-
-            </div>
-
-
-
-            <div class="metrics">
-
-
-                <div class="metric">
-
-                    <span>
-                        R² Score
-                    </span>
-
-                    <strong>
-
-                        {{
-                            (model_r2 * 100)
-                            | round(1)
-                        }}%
-
-                    </strong>
-
-                </div>
-
-
-
-                <div class="metric">
-
-                    <span>
-                        MAE
-                    </span>
-
-                    <strong>
-
-                        {{ model_mae | round(2) }}
-
-                    </strong>
-
-                </div>
-
-
-
-                <div class="metric">
-
-                    <span>
-                        RMSE
-                    </span>
-
-                    <strong>
-
-                        {{ model_rmse | round(2) }}
-
-                    </strong>
-
-                </div>
-
-
-
-                <div class="metric">
-
-                    <span>
-                        Capacity
-                    </span>
-
-                    <strong>
-
-                        {{ total_slots }} Slots
-
-                    </strong>
-
-                </div>
-
-
-            </div>
-
-
-        </div>
-
+    </div>
 
     </section>
 
 
-
-
-    <!-- =====================================================
-         QR PARKING PASS
-    ===================================================== -->
-
-    <section class="card" style="margin-top: 22px; text-align: center;">
-
-        <div class="card-title">
-            📱 QR Parking Pass
-        </div>
-
-        <div class="card-subtitle" style="margin-top: 7px;">
-            Reserve an available slot and receive a unique QR booking pass
-            for parking-entry verification.
-        </div>
-
-    </section>
 
     <!-- =====================================================
          FOOTER
@@ -2071,7 +1746,7 @@ async function updateParkingStatus() {
     try {
 
         const response =
-            await fetch("/api/parking-status");
+            await fetch("/api/parking-status", {cache: "no-store"});
 
 
         if (!response.ok) {
@@ -2193,6 +1868,10 @@ async function updateParkingStatus() {
             ).textContent =
                 occupiedPercent.toFixed(1) + "%";
 
+            document.getElementById("currentOccupiedCount").textContent = occupied;
+            document.getElementById("currentAvailableCount").textContent = available;
+            document.getElementById("currentReservedCount").textContent = reserved;
+
         }
 
 
@@ -2200,21 +1879,6 @@ async function updateParkingStatus() {
         /* ================================================
            PARKING GRID
         ================================================= */
-
-        if (data.predicted_available !== undefined) {
-
-            const predictedAvailableElement =
-                document.getElementById(
-                    "predictedAvailable"
-                );
-
-            if (predictedAvailableElement) {
-                predictedAvailableElement.textContent =
-                    data.predicted_available;
-            }
-
-        }
-
 
         if (data.slots) {
 
@@ -2260,24 +1924,17 @@ async function updateOccupancyPrediction() {
             return;
         }
 
-        const modelOccupancy = Number(prediction.predicted_occupancy) || 0;
-        const liveOccupancy = Number(
-            document.getElementById("occupiedSlots")?.textContent
-        ) || 0;
-        const capacity = Number(
-            document.getElementById("totalSlots")?.textContent
-        ) || 0;
-        const occupied = Math.min(
-            Math.max(modelOccupancy, liveOccupancy),
-            capacity
-        );
-        const available = Math.max(capacity - occupied, 0);
-        const percentage = capacity
-            ? Number(((occupied / capacity) * 100).toFixed(1))
-            : 0;
+        const occupied = Number(prediction.predicted_occupancy) || 0;
+        const percentage = Number(prediction.predicted_percentage) || 0;
 
         document.getElementById("predictionNumber").textContent = occupied;
-        document.getElementById("predictedAvailable").textContent = available;
+        document.getElementById("predictedAvailable").textContent = prediction.predicted_available ?? 0;
+        document.getElementById("predictedReserved").textContent = prediction.predicted_reserved ?? 0;
+        if (prediction.target_datetime) {
+            const target = new Date(prediction.target_datetime.replace(" ", "T"));
+            document.getElementById("predictionTarget").textContent =
+                target.toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+        }
         document.getElementById("predictionPercentage").textContent = `${percentage}%`;
         document.getElementById("predictionProgress").style.width = `${percentage}%`;
 
@@ -2301,154 +1958,108 @@ async function updateOccupancyPrediction() {
 ========================================================= */
 
 function updateParkingGrid(slots) {
+    const grid = document.getElementById("parkingGrid");
+    const floorFilter = document.getElementById("parkingFloorFilter");
+    if (!grid || !Array.isArray(slots)) return;
 
-
-    const grid =
-        document.getElementById(
-            "parkingGrid"
-        );
-
-
-    if (
-        !grid ||
-        !Array.isArray(slots)
-    ) {
-
+    const selectedFloor = floorFilter?.value || "";
+    const floors = ["Ground Floor", "First Floor", "Second Floor"];
+    const visibleSlots = slots.filter(slot =>
+        !selectedFloor || (slot.floor_name || "Ground Floor") === selectedFloor
+    );
+    grid.replaceChildren();
+    if (!visibleSlots.length) {
+        grid.innerHTML = '<div class="parking-empty">No bays are configured for this selection.</div>';
         return;
-
     }
 
-
-    grid.innerHTML = "";
-
-
-
-    slots.forEach(function(slot) {
-
-
-        const status =
-            slot.status || "available";
-
-
-        let icon =
-            "🅿️";
-
-
-        let vehicleText =
-            "Free parking";
-
-
-
-        if (status === "occupied") {
-
-            icon =
-                "🚗";
-
-
-            vehicleText =
-                slot.vehicle_number ||
-                "Vehicle parked";
-
-        }
-
-
-        else if (status === "reserved") {
-
-            icon =
-                "🔒";
-
-
-            vehicleText =
-                "Reserved";
-
-        }
-
-
-
-        let reserveButton =
-            "";
-
-
-
-        if (status === "available") {
-
-            reserveButton = `
-
-                <a
-                    href="/reserve-id/${slot.id}"
-                    class="reserve-button">
-
-                    Reserve & Get QR
-
-                </a>
-
-            `;
-
-        }
-
-
-
-        const slotElement =
-            document.createElement(
-                "div"
-            );
-
-
-        slotElement.className =
-            `slot ${status}`;
-
-
-
-        slotElement.innerHTML = `
-
-            <div class="slot-top">
-
-                <span class="slot-number">
-
-                    SLOT ${slot.slot_number}
-
-                </span>
-
-
-                <span class="slot-status">
-
-                    ${status}
-
-                </span>
-
-            </div>
-
-
-            <div class="car-icon">
-
-                ${icon}
-
-            </div>
-
-
-            <div class="vehicle">
-
-                ${vehicleText}
-
-            </div>
-
-
-            ${reserveButton}
-
-        `;
-
-
-
-        grid.appendChild(
-            slotElement
-        );
-
-
+    const groups = new Map();
+    visibleSlots.forEach(slot => {
+        const floor = slot.floor_name || "Ground Floor";
+        if (!groups.has(floor)) groups.set(floor, {floor, slots: []});
+        groups.get(floor).slots.push(slot);
     });
 
+    floors.filter(floor => groups.has(floor)).forEach(floor => {
+        const group = groups.get(floor);
+        const occupied = group.slots.filter(slot => String(slot.status).toLowerCase() === "occupied").length;
+        const available = group.slots.filter(slot => String(slot.status).toLowerCase() === "available").length;
+        const reserved = group.slots.filter(slot => String(slot.status).toLowerCase() === "reserved").length;
+        const section = document.createElement("section");
+        section.className = "parking-group";
+        const title = document.createElement("h3");
+        title.className = "parking-group-title";
+        title.textContent = group.floor;
+        const counts = document.createElement("span");
+        counts.textContent = `${available} free · ${occupied} occupied · ${reserved} reserved · ${group.slots.length} bays`;
+        title.appendChild(counts);
+        const map = document.createElement("div");
+        map.className = "parking-map";
+
+        group.slots.forEach(slot => {
+            const status = String(slot.status || "available").toLowerCase();
+            const card = document.createElement("article");
+            card.className = `slot ${status}`;
+            const slotLabel = document.createElement("span");
+            slotLabel.className = "slot-number";
+            slotLabel.textContent = `BAY ${slot.slot_number}`;
+            const statusLabel = document.createElement("span");
+            statusLabel.className = "slot-status";
+            statusLabel.textContent = status.toUpperCase();
+            const top = document.createElement("div");
+            top.className = "slot-top";
+            top.append(slotLabel, statusLabel);
+            const icon = document.createElement("div");
+            icon.className = "car-icon";
+            icon.textContent = status === "occupied" ? "🚗" : status === "reserved" ? "🔒" : "🅿️";
+            const vehicle = document.createElement("div");
+            vehicle.className = "vehicle";
+            vehicle.textContent = status === "occupied"
+                ? (slot.vehicle_number || "Vehicle parked")
+                : status === "reserved"
+                    ? slot.upcoming_booking_start
+                        ? `Booked at ${new Date(slot.upcoming_booking_start).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}`
+                        : "Reserved"
+                    : slot.upcoming_booking_start
+                        ? `Free now · booked at ${new Date(slot.upcoming_booking_start).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}`
+                        : "Free parking";
+            card.append(top, icon, vehicle);
+            // A bay with any upcoming confirmed booking must not expose a
+            // live-booking action, even if its status payload is stale.
+            if (status === "available" && !slot.upcoming_booking_start) {
+                if (slot.booking_conflicts_next_hour) {
+                    const note = document.createElement("div");
+                    note.className = "vehicle";
+                    note.textContent = "Upcoming booking overlaps the next one-hour window";
+                    card.appendChild(note);
+                } else {
+                    const reserve = document.createElement("a");
+                    const bookingStart = new Date();
+                    bookingStart.setSeconds(0, 0);
+                    const localBookingStart = new Date(
+                        bookingStart.getTime() - bookingStart.getTimezoneOffset() * 60000
+                    ).toISOString().slice(0, 16);
+                    reserve.href = `/reserve-id/${encodeURIComponent(slot.id)}?booking_start=${encodeURIComponent(localBookingStart)}&duration_hours=1`;
+                    reserve.className = "reserve-button";
+                    reserve.textContent = "Book this bay";
+                    card.appendChild(reserve);
+                }
+            }
+            map.appendChild(card);
+        });
+        section.append(title, map);
+        grid.appendChild(section);
+    });
 }
 
+document.getElementById("parkingFloorFilter")?.addEventListener("change", () => updateParkingStatus());
 
+// Browsers can restore this dashboard from the back-forward cache after a
+// booking/cancellation. Refresh immediately when it becomes visible again.
+window.addEventListener("pageshow", () => updateParkingStatus());
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") updateParkingStatus();
+});
 
 /* =========================================================
    INITIAL LOAD
