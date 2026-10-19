@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parking Layout | Smart Parking</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font:14px "Segoe UI",Arial,sans-serif}.top{background:#101827;color:white;padding:18px 5%;display:flex;justify-content:space-between}.top a{color:#dbeafe;text-decoration:none}.container{max-width:1100px;margin:30px auto;padding:0 18px}.card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:22px;margin-bottom:18px}.card h1,.card h2{margin-top:0}.muted{color:#64748b;font-size:13px;line-height:1.5}.form{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:12px;align-items:end}.field label{display:block;font-size:11px;font-weight:800;color:#64748b;margin-bottom:7px;text-transform:uppercase}.field input{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit}.button{border:0;border-radius:8px;background:#2563eb;color:white;font-weight:750;padding:12px 15px;cursor:pointer}.notice{padding:12px;border-radius:8px;background:#ecfdf5;color:#166534;margin-bottom:15px}.error{background:#fef2f2;color:#991b1b}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px}th,td{text-align:left;border-bottom:1px solid #edf1f5;padding:10px;font-size:12px}th{font-size:10px;color:#64748b;text-transform:uppercase}.status{font-weight:700}.tip{background:#eff6ff;border-radius:9px;padding:12px;color:#1e40af;font-size:12px;line-height:1.55;margin-top:14px}@media(max-width:800px){.form{grid-template-columns:1fr 1fr}.form .wide{grid-column:1/-1}}@media(max-width:500px){.form{grid-template-columns:1fr}.form .wide{grid-column:auto}}
+  </style>
+</head>
+<body>
+  <header class="top"><strong>Smart Parking · Admin</strong><a href="{{ url_for('multi_site_prediction') }}">View location forecasts</a></header>
+  <main class="container">
+    <section class="card">
+      <h1>Configure locations and floors</h1>
+      <p class="muted">Assign existing parking bay IDs to a location and floor. The app adds location and floor fields to older databases automatically; existing bays are labelled Main Location · Ground Floor until reassigned.</p>
+      {% if error_message %}<div class="notice error">{{ error_message }}</div>{% endif %}
+      {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="notice">{{ message }}</div>{% endfor %}{% endwith %}
+  <h2>Add bays</h2>
+      <p class="muted">Create a numbered run of available bays, for example NC-B1-001 through NC-B1-120. Bay names need to be unique across all locations.</p>
+      <form method="post" class="form">
+        <input type="hidden" name="action" value="add_bays">
+        <div class="field"><label for="new_location">Location</label><input id="new_location" name="new_location" maxlength="120" placeholder="North Campus" required></div>
+        <div class="field"><label for="new_floor">Floor</label><input id="new_floor" name="new_floor" maxlength="60" placeholder="Level B1" required></div>
+        <div class="field"><label for="slot_prefix">Bay prefix</label><input id="slot_prefix" name="slot_prefix" maxlength="35" placeholder="NC-B1" required></div>
+        <div class="field"><label for="first_number">First #</label><input id="first_number" name="first_number" type="number" min="0" value="1" required></div>
+        <div class="field"><label for="bay_count">Quantity</label><input id="bay_count" name="bay_count" type="number" min="1" max="1000" placeholder="120" required></div>
+        <button class="button" type="submit">Add bays</button>
+      </form>
+      <h2 style="margin-top:24px">Assign existing bays</h2>
+      <p class="muted">Use database IDs from the table below, separated by commas, to move a group of existing bays to a location and floor.</p>
+      <form method="post" class="form">
+        <input type="hidden" name="action" value="assign">
+        <div class="field wide"><label for="slot_ids">Parking bay IDs</label><input id="slot_ids" name="slot_ids" placeholder="Example: 1, 2, 3, 4" required></div>
+        <div class="field"><label for="location_name">Location</label><input id="location_name" name="location_name" maxlength="120" placeholder="North Campus" required></div>
+        <div class="field"><label for="floor_name">Floor</label><input id="floor_name" name="floor_name" maxlength="60" placeholder="Level B1" required></div>
+        <button class="button" type="submit">Assign bays</button>
+      </form>
+      <div class="tip">Use names such as “Level B1”, “Ground Floor”, or “Level 2”. The parking map and reservations use the database bay ID, so display bay names may repeat between locations if your database allows it.</div>
+    </section>
+    <section class="card">
+      <h2>Configured bays ({{ slots|length }})</h2>
+      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Bay</th><th>Current status</th><th>Location</th><th>Floor</th></tr></thead><tbody>
+        {% for slot in slots %}<tr><td>{{ slot.id }}</td><td><strong>{{ slot.slot_number }}</strong></td><td class="status">{{ slot.status }}</td><td>{{ slot.location_name }}</td><td>{{ slot.floor_name }}</td></tr>
+        {% else %}<tr><td colspan="5">No parking bays found.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </section>
+  </main>
+</body>
+</html>

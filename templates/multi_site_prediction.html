@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Locations & Floors | Smart Parking</title>
+  <style>
+    :root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#172033;background:#f3f6fb;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0}.top{background:#101827;color:white;padding:17px max(5vw,20px);display:flex;justify-content:space-between;align-items:center}
+    .brand{font-size:18px;font-weight:800}.brand span{color:#93c5fd}.top a{color:#dbeafe;text-decoration:none;font-size:13px}
+    nav{display:flex;gap:8px;overflow:auto;padding:0 max(5vw,20px);background:white;border-bottom:1px solid #e2e8f0}
+    nav a{padding:15px 12px;color:#526176;text-decoration:none;white-space:nowrap;font-size:13px;font-weight:650}nav a.active{color:#2563eb;border-bottom:3px solid #2563eb}
+    main{max-width:1440px;margin:auto;padding:30px max(4vw,18px) 60px}.heading{display:flex;justify-content:space-between;gap:20px;align-items:flex-end;margin-bottom:22px}.heading h1{font-size:28px;margin:0}.heading p{color:#64748b;margin:8px 0 0;font-size:14px}
+    .button{display:inline-block;background:#2563eb;color:white;text-decoration:none;border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer}.filters,.card{background:white;border:1px solid #e2e8f0;border-radius:15px;box-shadow:0 4px 18px #0f172a08}.filters{padding:17px;display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;margin-bottom:20px}.field label{display:block;font-size:11px;color:#64748b;font-weight:800;margin:0 0 7px;text-transform:uppercase}.field select,.field input{width:100%;height:42px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;background:white;font:inherit;color:#172033}
+    .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:20px}.card{padding:19px}.label{font-size:11px;text-transform:uppercase;font-weight:800;color:#64748b;letter-spacing:.04em}.value{font-size:27px;font-weight:800;margin:9px 0 4px}.sub{font-size:12px;color:#94a3b8}.layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}.card h2{font-size:17px;margin:0 0 5px}.card .intro{font-size:12px;color:#94a3b8;margin:0 0 15px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:480px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #edf1f5;font-size:12px}th{color:#64748b;font-size:10px;text-transform:uppercase;letter-spacing:.04em}.right{text-align:right}.bar{height:7px;border-radius:10px;background:#e9eef5;margin-top:6px;overflow:hidden}.bar span{display:block;height:100%;background:#3b82f6}.bay-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}.bay{border:1px solid #e2e8f0;border-radius:11px;padding:12px}.bay-name{font-weight:800;font-size:13px}.pill{display:inline-block;border-radius:99px;padding:4px 7px;font-weight:750;font-size:10px;margin:7px 0 3px}.available{background:#dcfce7;color:#166534}.occupied{background:#fee2e2;color:#991b1b}.prob{font-size:11px;color:#64748b}.method{margin-top:18px;background:#eff6ff;color:#1e40af;border-radius:9px;padding:12px;font-size:12px;line-height:1.5}.error{margin:12px 0;padding:13px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:9px}.empty{color:#64748b;padding:20px;text-align:center;font-size:13px}.fine{font-size:11px;color:#94a3b8;margin-top:10px}
+    @media(max-width:850px){.filters{grid-template-columns:1fr 1fr}.layout{grid-template-columns:1fr}}@media(max-width:560px){main{padding-top:22px}.heading{align-items:flex-start;flex-direction:column}.summary{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.top{padding:15px 18px}}
+  </style>
+</head>
+<body>
+  <header class="top"><div class="brand">Smart<span>Parking</span> · AI Forecast</div><a href="{{ url_for('logout') }}">Logout · {{ user_name }}</a></header>
+  <nav>
+    <a href="{{ url_for('home') }}">Dashboard</a>
+    <a href="{{ url_for('prediction') }}">10-slot Forecast</a>
+    <a class="active" href="{{ url_for('multi_site_prediction') }}">Locations & Floors</a>
+    <a href="{{ url_for('reservations') }}">Reservations</a>
+    {% if is_admin %}<a href="{{ url_for('parking_layout_admin') }}">Parking Layout</a>{% endif %}
+  </nav>
+  <main>
+    <div class="heading"><div><h1>Multi-location parking forecast</h1><p>Forecast bay availability and expected occupancy for each floor and location.</p></div>{% if is_admin %}<a class="button" href="{{ url_for('parking_layout_admin') }}">Manage bay locations</a>{% endif %}</div>
+    <form class="filters" id="filters">
+      <div class="field"><label for="location">Location</label><select id="location" name="location"></select></div>
+      <div class="field"><label for="floor">Floor</label><select id="floor" name="floor"></select></div>
+      <div class="field"><label for="datetime">Forecast for</label><input id="datetime" name="datetime" type="datetime-local" required></div>
+      <button class="button" type="submit">Generate forecast</button>
+    </form>
+    <div id="message" class="error" hidden></div>
+    <section class="summary" id="summary"></section>
+    <div class="layout">
+      <section class="card"><h2>Occupancy by location</h2><p class="intro">Expected occupied bays and total capacity at the selected time.</p><div id="location-table" class="table-wrap"></div></section>
+      <section class="card"><h2>Occupancy by floor</h2><p class="intro">Compare each floor across all configured locations.</p><div id="floor-table" class="table-wrap"></div></section>
+      <section class="card" style="grid-column:1/-1"><h2 id="bay-title">Bay-level prediction</h2><p class="intro">Each bay’s estimated occupied probability at the selected time.</p><div id="bay-grid" class="bay-grid"></div><div id="method" class="method" hidden></div><p class="fine">Predictions are learned from hourly parking_history records. Sparse or missing history lowers reliability; keep sensor history running for each location and floor.</p></section>
+    </div>
+  </main>
+  <script>
+    const locationSelect=document.getElementById('location'),floorSelect=document.getElementById('floor'),dateInput=document.getElementById('datetime');
+    const now=new Date();now.setMinutes(0,0,0);now.setHours(now.getHours()+1);dateInput.value=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    let groups=[];
+    function setOptions(select,values,selected){select.replaceChildren(...values.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=value===selected;return option;}));}
+    function selectedFloorGroups(data){return data.floors.filter(group=>group.location_name===locationSelect.value);}
+    function renderGroupTable(elementId,rows,locationMode){const element=document.getElementById(elementId);if(!rows.length){element.innerHTML='<div class="empty">No parking bays configured.</div>';return;}element.innerHTML='<table><thead><tr><th>'+ (locationMode?'Location':'Location / Floor') +'</th><th class="right">Expected occupancy</th></tr></thead><tbody>'+rows.map(row=>{const name=locationMode?row.location_name:row.location_name+' · '+row.floor_name;return '<tr><td>'+escapeHtml(name)+'<div class="bar"><span style="width:'+Math.min(100,row.predicted_occupancy_percent)+'%"></span></div></td><td class="right"><strong>'+row.expected_occupied+'</strong> / '+row.capacity+'<br><small>'+row.predicted_occupancy_percent+'% · ~'+row.predicted_available_slots+' free</small></td></tr>';}).join('')+'</tbody></table>';}
+    function escapeHtml(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+    function render(data){const floors=selectedFloorGroups(data);const floor=floors.find(item=>item.floor_name===floorSelect.value);const location=data.locations.find(item=>item.location_name===locationSelect.value);const top=[['Location capacity',location?.capacity??0,location?.location_name??''],['Floor capacity',floor?.capacity??0,floor?.floor_name??''],['Forecast time',data.target_datetime,'Selected future hour']];document.getElementById('summary').innerHTML=top.map(item=>'<article class="card"><div class="label">'+escapeHtml(item[0])+'</div><div class="value">'+escapeHtml(item[1])+'</div><div class="sub">'+escapeHtml(item[2])+'</div></article>').join('');
+      renderGroupTable('location-table',data.locations,true);renderGroupTable('floor-table',data.floors,false);document.getElementById('bay-title').textContent='Bay predictions · '+data.selected_location+' · '+data.selected_floor;const bayGrid=document.getElementById('bay-grid');bayGrid.innerHTML=data.bays.length?data.bays.map(bay=>{const probability=bay.occupied_probability;const likely=probability>=.5;return '<article class="bay"><div class="bay-name">'+escapeHtml(bay.slot_number??('Bay '+bay.slot_id))+'</div><span class="pill '+(bay.status==='reserved'?'occupied':(likely?'occupied':'available'))+'">'+(bay.status==='reserved'?'Reserved':(likely?'Likely occupied':'Likely available'))+'</span><div class="prob">'+Math.round(probability*100)+'% occupied · '+Math.round(bay.availability_probability*100)+'% free</div><div class="fine">'+escapeHtml(bay.prediction_source)+' · '+bay.training_hours+' hourly records</div></article>';}).join(''):'<div class="empty">No bays on this floor.</div>';const method=document.getElementById('method');method.hidden=false;method.textContent=data.prediction_method+' · '+data.history_rows.toLocaleString()+' hourly sensor records used across the configured parking layout.';}
+    async function loadLayout(preferredLocation,preferredFloor){const response=await fetch('/api/parking-layout');const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not load layout');groups=data.groups||[];if(!groups.length)throw new Error('No parking bays are configured yet. An administrator can assign locations and floors in Parking Layout.');const locations=[...new Set(groups.map(group=>group.location_name))];const chosen=locations.includes(preferredLocation)?preferredLocation:locations[0];setOptions(locationSelect,locations,chosen);const floors=groups.filter(group=>group.location_name===chosen).map(group=>group.floor_name);setOptions(floorSelect,floors,floors.includes(preferredFloor)?preferredFloor:floors[0]);}
+    async function loadForecast(){const message=document.getElementById('message');message.hidden=true;const params=new URLSearchParams({location:locationSelect.value,floor:floorSelect.value,datetime:dateInput.value});try{const response=await fetch('/api/multi-site-forecast?'+params);const data=await response.json();if(!response.ok)throw new Error(data.error||'Forecast failed');render(data);}catch(error){message.textContent=error.message;message.hidden=false;}}
+    locationSelect.addEventListener('change',async()=>{const floors=groups.filter(group=>group.location_name===locationSelect.value).map(group=>group.floor_name);setOptions(floorSelect,floors,floors[0]);await loadForecast();});floorSelect.addEventListener('change',loadForecast);document.getElementById('filters').addEventListener('submit',event=>{event.preventDefault();loadForecast();});
+    loadLayout().then(loadForecast).catch(error=>{const message=document.getElementById('message');message.textContent=error.message;message.hidden=false;});
+  </script>
+</body>
+</html>

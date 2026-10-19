@@ -442,6 +442,8 @@
 
             </span>
 
+            <span class="available-text">{{ slot.location_name or 'Main Location' }} · {{ slot.floor_name or 'Ground Floor' }}</span>
+
             <span class="available-text">
                 ● Available for Reservation
             </span>
@@ -455,7 +457,7 @@
 
         <form
             method="POST"
-            action="{{ url_for('reserve', slot_number=slot.slot_number) }}"
+            action="{{ url_for('reserve_by_id', slot_id=slot.id) }}"
         >
 
 

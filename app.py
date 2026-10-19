@@ -14,6 +14,7 @@ import secrets
 import pickle
 from pathlib import Path
 from db_config import get_db_config
+from multi_site_forecast import forecast_bays
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -278,6 +279,62 @@ MODEL_RMSE = MODEL_METRICS.get(
 
 def get_db_connection():
     return mysql.connector.connect(**get_db_config())
+
+
+def ensure_parking_layout_columns(cursor):
+    """Add location and floor labels to older parking databases in place."""
+    for column_name, definition in (
+        ("location_name", "VARCHAR(120) NOT NULL DEFAULT 'Main Location'"),
+        ("floor_name", "VARCHAR(60) NOT NULL DEFAULT 'Ground Floor'"),
+    ):
+        cursor.execute(
+            "SHOW COLUMNS FROM parking_slots LIKE %s",
+            (column_name,),
+        )
+        if cursor.fetchone() is None:
+            cursor.execute(
+                f"ALTER TABLE parking_slots ADD COLUMN {column_name} {definition}"
+            )
+
+
+def get_bay_forecast_data(target_datetime):
+    """Load live bay metadata and the last 90 days of hourly sensor states."""
+    target_datetime = target_datetime.replace(minute=0, second=0, microsecond=0)
+    connection = cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
+        connection.commit()
+        cursor.execute(
+            "SELECT id, slot_number, status, location_name, floor_name "
+            "FROM parking_slots ORDER BY id"
+        )
+        slots = cursor.fetchall()
+        cursor.execute(
+            """SELECT h.id, h.slot_id, h.status, h.recorded_at
+               FROM parking_history h
+               INNER JOIN (
+                   SELECT MAX(id) AS latest_id
+                   FROM parking_history
+                   WHERE recorded_at >= DATE_SUB(%s, INTERVAL 90 DAY)
+                     AND recorded_at < %s
+                   GROUP BY slot_id, DATE(recorded_at), HOUR(recorded_at)
+               ) latest ON latest.latest_id = h.id
+               WHERE LOWER(h.status) IN ('occupied', 'available')
+               ORDER BY h.recorded_at, h.id""",
+            (target_datetime, target_datetime),
+        )
+        return slots, cursor.fetchall()
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
 
 
 def ensure_reservation_owner_column(cursor):
@@ -848,6 +905,7 @@ def admin_dashboard():
 
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
 
         cursor.execute(
             """
@@ -855,6 +913,8 @@ def admin_dashboard():
                 id,
                 slot_number,
                 status,
+                location_name,
+                floor_name,
                 vehicle_number,
                 reserved_by,
                 reserved_at
@@ -985,6 +1045,113 @@ def admin_dashboard():
         recent_activity=recent_activity,
         parking_slots=parking_slots,
         user_name=session.get("user_name", "")
+    )
+
+
+# =========================================================
+# PARKING LAYOUT ADMINISTRATION
+# =========================================================
+
+@app.route("/admin/parking-layout", methods=["GET", "POST"])
+@admin_required
+def parking_layout_admin():
+    connection = cursor = None
+    error_message = None
+    slots = []
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
+        if request.method == "POST":
+            action = request.form.get("action", "assign")
+            if action == "add_bays":
+                location = request.form.get("new_location", "").strip()
+                floor = request.form.get("new_floor", "").strip()
+                prefix = request.form.get("slot_prefix", "").strip().upper()
+                try:
+                    first_number = int(request.form.get("first_number", "1"))
+                    count = int(request.form.get("bay_count", "0"))
+                    if not 1 <= count <= 1000 or first_number < 0:
+                        raise ValueError
+                except ValueError:
+                    error_message = "Choose a start number and a quantity from 1 to 1,000."
+                if not error_message:
+                    if not location or not floor or not prefix:
+                        error_message = "Enter a location, floor, and slot prefix."
+                    elif len(location) > 120 or len(floor) > 60 or len(prefix) > 35:
+                        error_message = "Location, floor, or prefix is too long."
+                if not error_message:
+                    width = max(3, len(str(first_number + count - 1)))
+                    slot_numbers = [
+                        f"{prefix}-{number:0{width}d}"
+                        for number in range(first_number, first_number + count)
+                    ]
+                    marks = ", ".join(["%s"] * len(slot_numbers))
+                    cursor.execute(
+                        f"SELECT slot_number FROM parking_slots WHERE slot_number IN ({marks})",
+                        slot_numbers,
+                    )
+                    duplicates = [row["slot_number"] for row in cursor.fetchall()]
+                    if duplicates:
+                        error_message = "These bay numbers already exist: " + ", ".join(duplicates[:10])
+                    else:
+                        cursor.executemany(
+                            """INSERT INTO parking_slots
+                               (slot_number, status, vehicle_number, reserved_by, reserved_at,
+                                location_name, floor_name)
+                               VALUES (%s, 'available', NULL, NULL, NULL, %s, %s)""",
+                            [(number, location, floor) for number in slot_numbers],
+                        )
+                        connection.commit()
+                        flash(f"Added {cursor.rowcount} bays to {location} · {floor}.", "success")
+            else:
+                slot_ids = []
+                try:
+                    for raw_id in request.form.get("slot_ids", "").replace(";", ",").split(","):
+                        raw_id = raw_id.strip()
+                        if raw_id:
+                            slot_ids.append(int(raw_id))
+                except ValueError:
+                    error_message = "Bay IDs must be whole numbers separated by commas."
+                location = request.form.get("location_name", "").strip()
+                floor = request.form.get("floor_name", "").strip()
+                if not error_message and (not slot_ids or not location or not floor):
+                    error_message = "Enter bay IDs, a location, and a floor."
+                elif not error_message and (len(location) > 120 or len(floor) > 60):
+                    error_message = "Location or floor name is too long."
+                elif not error_message:
+                    marks = ", ".join(["%s"] * len(slot_ids))
+                    cursor.execute(
+                        f"UPDATE parking_slots SET location_name = %s, floor_name = %s WHERE id IN ({marks})",
+                        [location, floor, *slot_ids],
+                    )
+                    connection.commit()
+                    flash(f"Updated {cursor.rowcount} bay(s) to {location} · {floor}.", "success")
+        cursor.execute(
+            "SELECT id, slot_number, status, location_name, floor_name "
+            "FROM parking_slots ORDER BY location_name, floor_name, id"
+        )
+        slots = cursor.fetchall()
+    except Exception as error:
+        print("PARKING LAYOUT ADMIN ERROR:", error)
+        if connection is not None:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+        error_message = "Unable to load or update the parking layout. Check the database connection."
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+    return render_template(
+        "parking_layout.html", slots=slots, error_message=error_message,
+        user_name=session.get("user_name", ""),
     )
 
 
@@ -2802,6 +2969,167 @@ def get_prediction_details(
 
 
 # =========================================================
+# MULTI-LOCATION / FLOOR AI FORECAST
+# =========================================================
+
+@app.route("/multi-site-prediction")
+@login_required
+def multi_site_prediction():
+    return render_template(
+        "multi_site_prediction.html",
+        user_name=session.get("user_name", ""),
+        is_admin=session.get("is_admin", False),
+    )
+
+
+@app.route("/api/parking-layout")
+@login_required
+def parking_layout_api():
+    connection = cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
+        connection.commit()
+        cursor.execute(
+            """
+            SELECT location_name, floor_name, COUNT(*) AS capacity,
+                CAST(SUM(LOWER(status) = 'occupied') AS UNSIGNED) AS occupied_slots,
+                CAST(SUM(LOWER(status) = 'available') AS UNSIGNED) AS available_slots,
+                CAST(SUM(LOWER(status) = 'reserved') AS UNSIGNED) AS reserved_slots
+            FROM parking_slots
+            GROUP BY location_name, floor_name
+            ORDER BY location_name, floor_name
+            """
+        )
+        return jsonify({"groups": cursor.fetchall()})
+    except Exception as error:
+        print("PARKING LAYOUT API ERROR:", error)
+        return jsonify({"error": "Could not load parking locations and floors."}), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+
+
+@app.route("/api/multi-site-forecast")
+@login_required
+def multi_site_forecast_api():
+    connection = cursor = None
+    try:
+        value = request.args.get("datetime", "").strip()
+        target = datetime.strptime(value, "%Y-%m-%dT%H:%M") if value else (
+            datetime.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        )
+        target = target.replace(minute=0, second=0, microsecond=0)
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        ensure_parking_layout_columns(cursor)
+        connection.commit()
+        cursor.execute(
+            "SELECT id, slot_number, status, location_name, floor_name "
+            "FROM parking_slots ORDER BY location_name, floor_name, id"
+        )
+        slots = cursor.fetchall()
+        if not slots:
+            return jsonify({"error": "Add parking bays before generating a forecast."}), 404
+        cursor.execute(
+            """SELECT h.id, h.slot_id, h.status, h.recorded_at
+               FROM parking_history h
+               INNER JOIN (
+                   SELECT MAX(id) AS latest_id
+                   FROM parking_history
+                   WHERE recorded_at >= DATE_SUB(%s, INTERVAL 90 DAY)
+                     AND recorded_at < %s
+                   GROUP BY slot_id, DATE(recorded_at), HOUR(recorded_at)
+               ) latest ON latest.latest_id = h.id
+               INNER JOIN parking_slots p ON p.id = h.slot_id
+               WHERE LOWER(h.status) IN ('occupied', 'available')
+               ORDER BY h.recorded_at, h.id""",
+            (target, target),
+        )
+        history = cursor.fetchall()
+        predictions = forecast_bays(history, slots, target)
+        if not predictions:
+            return jsonify({
+                "error": "No per-bay parking history is available yet.",
+                "hint": "Record occupied/available readings in parking_history for the bays.",
+            }), 422
+
+        location_names = sorted({slot["location_name"] for slot in slots})
+        selected_location = request.args.get("location", "").strip()
+        if selected_location not in location_names:
+            selected_location = location_names[0]
+        floor_names = sorted({
+            slot["floor_name"] for slot in slots if slot["location_name"] == selected_location
+        })
+        selected_floor = request.args.get("floor", "").strip()
+        if selected_floor not in floor_names:
+            selected_floor = floor_names[0]
+
+        floor_groups, location_groups = {}, {}
+        for bay in predictions:
+            location, floor = bay["location_name"], bay["floor_name"]
+            fg = floor_groups.setdefault((location, floor), {
+                "location_name": location, "floor_name": floor, "capacity": 0,
+                "occupied_slots": 0, "reserved_slots": 0,
+                "expected_occupied": 0.0, "expected_available": 0.0,
+            })
+            lg = location_groups.setdefault(location, {
+                "location_name": location, "capacity": 0,
+                "occupied_slots": 0, "reserved_slots": 0,
+                "expected_occupied": 0.0, "expected_available": 0.0,
+            })
+            for group in (fg, lg):
+                group["capacity"] += 1
+                group["occupied_slots"] += int(bay["status"] == "occupied")
+                group["reserved_slots"] += int(bay["status"] == "reserved")
+                group["expected_occupied"] += bay["occupied_probability"]
+                group["expected_available"] += bay["availability_probability"]
+
+        def finalize(group):
+            expected = group["expected_occupied"]
+            group["expected_occupied"] = round(expected, 2)
+            group["expected_available"] = round(group["expected_available"], 2)
+            group["predicted_occupied_slots"] = min(group["capacity"], int(round(expected)))
+            group["predicted_available_slots"] = group["expected_available"]
+            group["predicted_occupancy_percent"] = round(100 * expected / group["capacity"], 1)
+            return group
+
+        return jsonify({
+            "target_datetime": target.strftime("%Y-%m-%d %H:%M"),
+            "selected_location": selected_location,
+            "selected_floor": selected_floor,
+            "prediction_method": predictions[0]["prediction_source"],
+            "history_rows": len(history),
+            "locations": [finalize(item) for item in location_groups.values()],
+            "floors": [finalize(item) for item in floor_groups.values()],
+            "bays": [bay for bay in predictions
+                     if bay["location_name"] == selected_location
+                     and bay["floor_name"] == selected_floor],
+        })
+    except ValueError:
+        return jsonify({"error": "Use a valid date and time."}), 400
+    except Exception as error:
+        print("MULTI-SITE FORECAST ERROR:", error)
+        return jsonify({"error": "Could not generate the multi-site forecast."}), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+
+
+# =========================================================
 # HOME / DASHBOARD
 # =========================================================
 
@@ -2819,6 +3147,8 @@ def home():
         cursor = connection.cursor(
             dictionary=True
         )
+
+        ensure_parking_layout_columns(cursor)
 
         cursor.execute(
             """
@@ -2874,47 +3204,46 @@ def home():
         if str(slot["status"]).lower() == "reserved"
     )
 
-    current_datetime = (
-        datetime.now().replace(
-            minute=0,
-            second=0,
-            microsecond=0
-        )
-    )
+    current_datetime = datetime.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    bay_predictions = []
+    predicted_occupancy = float(occupied_slots)
+    predicted_available = available_slots
 
-    history_df = (
-        get_all_hourly_history()
-    )
-
-    current_forecast = (
-        predict_occupancy_range(
-            current_datetime,
-            current_datetime,
-            history_df
-        )
-    )
-
-    if current_forecast:
-
-        predicted_occupancy = (
-            current_forecast[0][
-                "predicted_occupancy"
-            ]
-        )
-
-        predicted_available = int(
-            round(
-                current_forecast[0].get(
-                    "predicted_available",
-                    TOTAL_SLOTS - predicted_occupancy
-                )
+    if parking_slots:
+        history_connection = history_cursor = None
+        try:
+            history_connection = get_db_connection()
+            history_cursor = history_connection.cursor(dictionary=True)
+            history_cursor.execute(
+                """SELECT h.id, h.slot_id, h.status, h.recorded_at
+                   FROM parking_history h
+                   INNER JOIN (
+                       SELECT MAX(id) AS latest_id
+                       FROM parking_history
+                       WHERE recorded_at >= DATE_SUB(%s, INTERVAL 90 DAY)
+                         AND recorded_at < %s
+                       GROUP BY slot_id, DATE(recorded_at), HOUR(recorded_at)
+                   ) latest ON latest.latest_id = h.id
+                   WHERE LOWER(h.status) IN ('occupied', 'available')
+                   ORDER BY h.recorded_at, h.id""",
+                (current_datetime, current_datetime),
             )
-        )
-
-    else:
-
-        predicted_occupancy = 0
-        predicted_available = TOTAL_SLOTS
+            bay_predictions = forecast_bays(history_cursor.fetchall(), parking_slots, current_datetime)
+            if bay_predictions:
+                predicted_occupancy = int(round(sum(
+                    bay["occupied_probability"] for bay in bay_predictions
+                )))
+        except Exception as error:
+            print("DASHBOARD BAY FORECAST ERROR:", error)
+        finally:
+            if history_cursor is not None:
+                history_cursor.close()
+            if history_connection is not None:
+                try:
+                    if history_connection.is_connected():
+                        history_connection.close()
+                except Exception:
+                    pass
 
     # Keep the dashboard forecast consistent with the live parking state.
     # A short-term prediction must not claim fewer occupied spaces than are
@@ -2924,18 +3253,18 @@ def home():
         total_slots
     )
     predicted_available = max(
-        total_slots - predicted_occupancy,
+        total_slots - predicted_occupancy - reserved_slots,
         0
     )
 
     predicted_percentage = round(
         (
             predicted_occupancy /
-            TOTAL_SLOTS *
+            total_slots *
             100
         ),
         1
-    )
+    ) if total_slots else 0
 
     if predicted_percentage <= 40:
 
@@ -3180,68 +3509,40 @@ def smart_insights():
                 hour=OPEN_HOUR
             )
 
-        history_df = get_all_hourly_history()
-
-        # A forecast should not report fewer occupied slots than are
-        # currently occupied. This is also a sensible fallback when
-        # historical data is missing or model inference returns zero.
-        live_occupied_slots = None
-        live_connection = None
-        live_cursor = None
-
-        try:
-            live_connection = get_db_connection()
-            live_cursor = live_connection.cursor(dictionary=True)
-            live_cursor.execute(
-                """
-                SELECT COUNT(*) AS occupied_slots
-                FROM parking_slots
-                WHERE LOWER(status) = 'occupied'
-                """
+        slots, slot_history = get_bay_forecast_data(target_datetime)
+        history_frame = pd.DataFrame(slot_history)
+        if not history_frame.empty:
+            history_frame["recorded_at"] = pd.to_datetime(history_frame["recorded_at"], errors="coerce")
+            history_frame = history_frame.dropna(subset=["recorded_at"])
+            history_frame["hour_start"] = history_frame["recorded_at"].dt.floor("h")
+            history_df = (
+                history_frame.assign(is_occupied=history_frame["status"].str.lower().eq("occupied"))
+                .groupby("hour_start")["is_occupied"].sum()
+                .reset_index(name="occupied_slots")
+                .sort_values("hour_start")
+                .reset_index(drop=True)
             )
-            live_row = live_cursor.fetchone()
-            if live_row is not None:
-                live_occupied_slots = int(
-                    live_row.get("occupied_slots", 0) or 0
-                )
-        except Exception as live_error:
-            print("Could not read live occupancy for forecast:")
-            print(live_error)
-        finally:
-            if live_cursor is not None:
-                live_cursor.close()
-            if live_connection is not None:
-                try:
-                    if live_connection.is_connected():
-                        live_connection.close()
-                except Exception:
-                    pass
-
-        forecast = predict_occupancy_range(
-            target_datetime,
-            target_datetime,
-            history_df
+        else:
+            history_df = pd.DataFrame(columns=["hour_start", "occupied_slots"])
+        bay_predictions = forecast_bays(slot_history, slots, target_datetime)
+        capacity = len(slots)
+        live_occupied_slots = sum(
+            str(slot.get("status") or "").lower() == "occupied" for slot in slots
         )
-
-        next_prediction = None
-
-        if forecast:
-            next_prediction = dict(forecast[0])
-
-            if live_occupied_slots is not None:
-                predicted_occupancy = max(
-                    int(next_prediction.get("predicted_occupancy", 0) or 0),
-                    live_occupied_slots
-                )
-                predicted_occupancy = min(predicted_occupancy, TOTAL_SLOTS)
-                next_prediction["predicted_occupancy"] = predicted_occupancy
-                next_prediction["predicted_available"] = (
-                    TOTAL_SLOTS - predicted_occupancy
-                )
-                next_prediction["predicted_percentage"] = round(
-                    predicted_occupancy / TOTAL_SLOTS * 100,
-                    1
-                ) if TOTAL_SLOTS else 0
+        live_reserved_slots = sum(
+            str(slot.get("status") or "").lower() == "reserved" for slot in slots
+        )
+        expected_occupancy = sum(
+            bay["occupied_probability"] for bay in bay_predictions
+        )
+        predicted_occupancy = min(capacity, max(live_occupied_slots, int(round(expected_occupancy))))
+        next_prediction = {
+            "predicted_occupancy": predicted_occupancy,
+            "predicted_available": max(0, capacity - predicted_occupancy - live_reserved_slots),
+            "predicted_percentage": round(100 * predicted_occupancy / capacity, 1) if capacity else 0,
+            "total_slots": capacity,
+            "expected_occupied": round(expected_occupancy, 2),
+        }
 
         # -----------------------------------------------------
         # RECENT OCCUPANCY TREND
@@ -3369,6 +3670,7 @@ def reservation_qr(reservation_id):
         )
 
         ensure_reservation_owner_column(cursor)
+        ensure_parking_layout_columns(cursor)
 
         cursor.execute(
             """
@@ -3778,7 +4080,7 @@ def reservation_qr(reservation_id):
     methods=["GET", "POST"]
 )
 @login_required
-def reserve(slot_number):
+def reserve(slot_number, slot_id=None):
 
     connection = None
     cursor = None
@@ -3797,14 +4099,13 @@ def reserve(slot_number):
         # GET SELECTED SLOT
         # -------------------------------------------------
 
-        cursor.execute(
-            """
-            SELECT *
-            FROM parking_slots
-            WHERE slot_number = %s
-            """,
-            (slot_number,)
-        )
+        if slot_id is not None:
+            cursor.execute("SELECT * FROM parking_slots WHERE id = %s", (slot_id,))
+        else:
+            cursor.execute(
+                "SELECT * FROM parking_slots WHERE slot_number = %s ORDER BY id LIMIT 1",
+                (slot_number,),
+            )
 
         slot = cursor.fetchone()
 
@@ -3818,6 +4119,8 @@ def reserve(slot_number):
             return redirect(
                 url_for("reservations")
             )
+
+        slot_number = str(slot.get("slot_number") or slot_number)
 
         # -------------------------------------------------
         # DISPLAY RESERVATION FORM
@@ -4154,6 +4457,12 @@ def reserve(slot_number):
 # RESERVATIONS PAGE
 # =========================================================
 
+@app.route("/reserve-id/<int:slot_id>", methods=["GET", "POST"])
+@login_required
+def reserve_by_id(slot_id):
+    return reserve(str(slot_id), slot_id=slot_id)
+
+
 @app.route("/reservations")
 @login_required
 def reservations():
@@ -4170,6 +4479,7 @@ def reservations():
         )
 
         ensure_reservation_owner_column(cursor)
+        ensure_parking_layout_columns(cursor)
 
         # -------------------------------------------------
         # GET ALL PARKING SLOTS
@@ -4183,6 +4493,8 @@ def reservations():
                 id,
                 slot_number,
                 status,
+                location_name,
+                floor_name,
                 vehicle_number,
                 reserved_by,
                 reserved_at,
@@ -4217,7 +4529,9 @@ def reservations():
                 r.reservation_time,
                 r.status,
                 r.owner_user_id,
-                p.slot_number
+                p.slot_number,
+                p.location_name,
+                p.floor_name
             FROM reservations r
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id

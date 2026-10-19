@@ -1,7 +1,9 @@
 import mysql.connector
 import random
 import time
+import os
 from datetime import datetime
+from db_config import get_db_connection
 
 
 # ============================================================
@@ -9,8 +11,8 @@ from datetime import datetime
 # REALISTIC TIME-BASED PARKING SIMULATION
 # ============================================================
 
-TOTAL_SLOTS = 10
-INTERVAL_SECONDS = 10
+REFERENCE_CAPACITY = 10
+INTERVAL_SECONDS = max(10, int(os.environ.get("SENSOR_SIMULATOR_INTERVAL", "60")))
 
 
 # ============================================================
@@ -18,12 +20,7 @@ INTERVAL_SECONDS = 10
 # ============================================================
 
 def get_connection():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="12345678",
-        database="smart_parking"
-    )
+    return get_db_connection()
 
 
 # ============================================================
@@ -57,17 +54,18 @@ HOURLY_DEMAND = {
 # GET TARGET OCCUPANCY
 # ============================================================
 
-def get_target_occupancy(hour):
+def get_target_occupancy(hour, capacity):
 
     base = HOURLY_DEMAND.get(hour, 3)
 
     # Small realistic variation
     variation = random.choice([-1, 0, 0, 0, 1])
 
-    target = base + variation
+    variation_scale = max(1, round(capacity / REFERENCE_CAPACITY))
+    target = round(base / REFERENCE_CAPACITY * capacity) + variation * variation_scale
 
     # Keep occupancy within parking capacity
-    target = max(0, min(target, TOTAL_SLOTS))
+    target = max(0, min(target, capacity))
 
     return target
 
@@ -86,6 +84,16 @@ while True:
         connection = get_connection()
 
         cursor = connection.cursor(dictionary=True)
+
+        for column_name, definition in (
+            ("location_name", "VARCHAR(120) NOT NULL DEFAULT 'Main Location'"),
+            ("floor_name", "VARCHAR(60) NOT NULL DEFAULT 'Ground Floor'"),
+        ):
+            cursor.execute("SHOW COLUMNS FROM parking_slots LIKE %s", (column_name,))
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    f"ALTER TABLE parking_slots ADD COLUMN {column_name} {definition}"
+                )
 
         now = datetime.now()
         current_hour = now.hour
@@ -111,7 +119,7 @@ while True:
 
         cursor.execute(
             """
-            SELECT id, slot_number, status
+            SELECT id, slot_number, status, location_name, floor_name
             FROM parking_slots
             ORDER BY id
             """
@@ -119,104 +127,48 @@ while True:
 
         slots = cursor.fetchall()
 
-        # ----------------------------------------------------
-        # Separate reserved and normal slots
-        # ----------------------------------------------------
-
-        reserved_slots = [
-            slot
-            for slot in slots
-            if slot["status"] == "reserved"
-        ]
-
-        normal_slots = [
-            slot
-            for slot in slots
-            if slot["status"] != "reserved"
-        ]
-
-        # ----------------------------------------------------
-        # Calculate target occupancy
-        # ----------------------------------------------------
-
-        target_occupancy = get_target_occupancy(current_hour)
-
-        # Reserved slots remain reserved and are not counted
-        # as sensor-controlled occupied slots.
-
-        available_sensor_slots = len(normal_slots)
-
-        target_occupancy = min(
-            target_occupancy,
-            available_sensor_slots
-        )
-
-        # ----------------------------------------------------
-        # Randomly select which normal slots are occupied
-        # ----------------------------------------------------
-
-        occupied_slots = random.sample(
-            normal_slots,
-            target_occupancy
-        )
-
-        occupied_ids = {
-            slot["id"]
-            for slot in occupied_slots
-        }
-
-        # ----------------------------------------------------
-        # Update every normal parking slot
-        # ----------------------------------------------------
-
-        for slot in normal_slots:
-
-            if slot["id"] in occupied_ids:
-
-                new_status = "occupied"
-
-            else:
-
-                new_status = "available"
-
-            # Update current parking status
-            cursor.execute(
-                """
-                UPDATE parking_slots
-                SET status = %s
-                WHERE id = %s
-                """,
-                (
-                    new_status,
-                    slot["id"]
-                )
+        grouped_slots = {}
+        for slot in slots:
+            key = (
+                slot.get("location_name") or "Main Location",
+                slot.get("floor_name") or "Ground Floor",
             )
+            grouped_slots.setdefault(key, []).append(slot)
 
-            # Store historical sensor reading
-            cursor.execute(
-                """
-                INSERT INTO parking_history
-                (
-                    slot_id,
-                    status,
-                    recorded_at
-                )
-                VALUES
-                (
-                    %s,
-                    %s,
-                    %s
-                )
-                """,
-                (
-                    slot["id"],
-                    new_status,
-                    now
-                )
-            )
+        total_target = 0
+        total_occupied = 0
+        total_available = 0
+        total_reserved = 0
 
+        for (location_name, floor_name), floor_slots in grouped_slots.items():
+            reserved_slots = [slot for slot in floor_slots if slot["status"] == "reserved"]
+            normal_slots = [slot for slot in floor_slots if slot["status"] != "reserved"]
+            capacity = len(normal_slots)
+            target_occupancy = get_target_occupancy(current_hour, capacity)
+            occupied_slots = random.sample(normal_slots, target_occupancy)
+            occupied_ids = {slot["id"] for slot in occupied_slots}
+
+            for slot in normal_slots:
+                new_status = "occupied" if slot["id"] in occupied_ids else "available"
+                cursor.execute(
+                    "UPDATE parking_slots SET status = %s WHERE id = %s",
+                    (new_status, slot["id"]),
+                )
+                cursor.execute(
+                    """INSERT INTO parking_history (slot_id, status, recorded_at)
+                       VALUES (%s, %s, %s)""",
+                    (slot["id"], new_status, now),
+                )
+
+            actual_occupied = len(occupied_slots)
+            actual_available = capacity - actual_occupied
+            total_target += target_occupancy
+            total_occupied += actual_occupied
+            total_available += actual_available
+            total_reserved += len(reserved_slots)
             print(
-                f'{slot["slot_number"]} → {new_status}'
+                f"{location_name} · {floor_name}: "
+                f"{actual_occupied}/{capacity} occupied, {len(reserved_slots)} reserved"
             )
 
         # ----------------------------------------------------
@@ -229,29 +181,22 @@ while True:
         # Summary
         # ----------------------------------------------------
 
-        actual_occupied = len(occupied_slots)
-
-        actual_available = (
-            available_sensor_slots
-            - actual_occupied
-        )
-
         print()
         print("----------------------------------------")
         print(
             f"Time       : {now.strftime('%Y-%m-%d %H:%M:%S')}"
         )
         print(
-            f"Target     : {target_occupancy} occupied"
+            f"Target     : {total_target} occupied"
         )
         print(
-            f"Occupied   : {actual_occupied}"
+            f"Occupied   : {total_occupied}"
         )
         print(
-            f"Available  : {actual_available}"
+            f"Available  : {total_available}"
         )
         print(
-            f"Reserved   : {len(reserved_slots)}"
+            f"Reserved   : {total_reserved}"
         )
         print("----------------------------------------")
         print()

@@ -30,6 +30,8 @@ body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:#eef2f7;color:#
     <a href="{{ url_for('reservations') }}" class="nav-item">📋 Reservations</a>
     <a href="{{ url_for('entry_exit_history') }}" class="nav-item">🕘 Entry / Exit History</a>
     <a href="{{ url_for('admin_dashboard') }}" class="nav-item active">⚙️ Admin Dashboard</a>
+    <a href="{{ url_for('parking_layout_admin') }}" class="nav-item">🅿️ Parking Layout</a>
+    <a href="{{ url_for('multi_site_prediction') }}" class="nav-item">🏢 Locations & Floors</a>
 </div>
 </nav>
 
@@ -104,6 +106,7 @@ body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:#eef2f7;color:#
             {% set status = slot.status|string|lower %}
             <div class="slot {% if status == 'available' %}slot-available{% elif status == 'occupied' %}slot-occupied{% else %}slot-reserved{% endif %}">
                 <div class="slot-number">SLOT {{ slot.slot_number }}</div>
+                <div style="font-size:9px;color:#64748b;margin-top:3px">{{ slot.location_name }} · {{ slot.floor_name }}</div>
                 <div class="slot-status">{{ status|upper }}</div>
                 {% if slot.vehicle_number %}<div style="font-size:9px;margin-top:6px;color:#64748b">{{ slot.vehicle_number }}</div>{% endif %}
             </div>
