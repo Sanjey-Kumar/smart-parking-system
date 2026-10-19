@@ -1,49 +1,215 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parking Layout | Smart Parking</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='parking-ui.css') }}">
   <style>
-    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font:14px "Segoe UI",Arial,sans-serif}.top{background:#101827;color:white;padding:18px 5%;display:flex;justify-content:space-between}.top a{color:#dbeafe;text-decoration:none}.container{max-width:1100px;margin:30px auto;padding:0 18px}.card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:22px;margin-bottom:18px}.card h1,.card h2{margin-top:0}.muted{color:#64748b;font-size:13px;line-height:1.5}.form{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:12px;align-items:end}.field label{display:block;font-size:11px;font-weight:800;color:#64748b;margin-bottom:7px;text-transform:uppercase}.field input{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit}.button{border:0;border-radius:8px;background:#2563eb;color:white;font-weight:750;padding:12px 15px;cursor:pointer}.notice{padding:12px;border-radius:8px;background:#ecfdf5;color:#166534;margin-bottom:15px}.error{background:#fef2f2;color:#991b1b}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px}th,td{text-align:left;border-bottom:1px solid #edf1f5;padding:10px;font-size:12px}th{font-size:10px;color:#64748b;text-transform:uppercase}.status{font-weight:700}.tip{background:#eff6ff;border-radius:9px;padding:12px;color:#1e40af;font-size:12px;line-height:1.55;margin-top:14px}@media(max-width:800px){.form{grid-template-columns:1fr 1fr}.form .wide{grid-column:1/-1}}@media(max-width:500px){.form{grid-template-columns:1fr}.form .wide{grid-column:auto}}
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .layout-shell { max-width: 1440px; margin: 0 auto; padding: 30px 4% 48px; }
+    .layout-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 8px 0 24px; }
+    .eyebrow { margin: 0 0 8px; color: #2563eb; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .layout-heading h1 { margin: 0; color: #172033; font-size: clamp(25px, 3vw, 34px); letter-spacing: -.035em; }
+    .layout-heading p { max-width: 650px; margin: 9px 0 0; color: #64748b; line-height: 1.55; }
+    .live-tag { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; font-size: 12px; font-weight: 750; white-space: nowrap; }
+    .live-dot { width: 8px; height: 8px; background: #10b981; border-radius: 50%; box-shadow: 0 0 0 4px #d1fae5; }
+    .floor-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .floor-card { position: relative; overflow: hidden; padding: 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 5px 18px rgba(15,23,42,.045); }
+    .floor-card::before { position: absolute; inset: 0 auto 0 0; width: 4px; content: ""; background: var(--floor-accent); }
+    .floor-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .floor-card h2 { margin: 0; color: #172033; font-size: 15px; }
+    .floor-card .floor-code { display: inline-block; margin-top: 5px; color: #94a3b8; font-size: 11px; }
+    .floor-icon { display: grid; width: 38px; height: 38px; place-items: center; color: var(--floor-accent); background: var(--floor-tint); border-radius: 11px; font-size: 18px; }
+    .floor-total { display: flex; align-items: baseline; gap: 7px; margin-top: 17px; }
+    .floor-total strong { color: #172033; font-size: 28px; letter-spacing: -.04em; }
+    .floor-total span { color: #64748b; font-size: 12px; }
+    .floor-card-foot { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+    .mini-count { padding: 5px 8px; border-radius: 999px; color: #475569; background: #f1f5f9; font-size: 10px; font-weight: 700; }
+    .mini-count.available { color: #047857; background: #ecfdf5; }
+    .mini-count.occupied { color: #b91c1c; background: #fef2f2; }
+    .mini-count.reserved { color: #b45309; background: #fff7ed; }
+    .layout-panel { overflow: hidden; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 5px 18px rgba(15,23,42,.045); }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 20px 22px; border-bottom: 1px solid #edf1f5; }
+    .panel-head h2 { margin: 0; color: #172033; font-size: 17px; }
+    .panel-head p { margin: 5px 0 0; color: #64748b; font-size: 12px; }
+    .layout-tools { display: flex; align-items: center; gap: 10px; }
+    .layout-tools select, .layout-tools input { min-height: 40px; padding: 0 12px; color: #334155; background: white; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 12px; }
+    .layout-tools input { width: 210px; }
+    .floor-section { padding: 20px 22px 22px; border-bottom: 1px solid #edf1f5; }
+    .floor-section:last-child { border-bottom: 0; }
+    .floor-section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .floor-section-head h3 { margin: 0; color: #334155; font-size: 13px; }
+    .floor-section-head span { color: #94a3b8; font-size: 11px; }
+    .bay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    .bay-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 54px; padding: 10px 11px; background: #f8fafc; border: 1px solid #e8edf3; border-radius: 11px; }
+    .bay-name { overflow: hidden; color: #334155; font-size: 12px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+    .status-pill { flex: 0 0 auto; padding: 5px 7px; border-radius: 999px; font-size: 9px; font-weight: 800; text-transform: capitalize; }
+    .status-pill.available { color: #047857; background: #d1fae5; }
+    .status-pill.occupied { color: #b91c1c; background: #fee2e2; }
+    .status-pill.reserved { color: #b45309; background: #ffedd5; }
+    .status-pill.unknown { color: #475569; background: #e2e8f0; }
+    .empty-state { padding: 28px; color: #64748b; text-align: center; }
+    @media (max-width: 760px) {
+      .layout-shell { width: 100%; padding: 22px 16px 36px; }
+      .layout-heading { align-items: flex-start; flex-direction: column; }
+      .floor-overview { grid-template-columns: 1fr; gap: 10px; }
+      .floor-card { padding: 16px; }
+      .floor-total { margin-top: 11px; }
+      .floor-card-foot { margin-top: 9px; }
+      .panel-head { align-items: stretch; flex-direction: column; padding: 17px; }
+      .layout-tools { width: 100%; }
+      .layout-tools select, .layout-tools input { flex: 1; min-width: 0; }
+      .layout-tools input { width: 50%; }
+      .floor-section { padding: 17px; }
+      .bay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 380px) {
+      .layout-tools { align-items: stretch; flex-direction: column; }
+      .bay-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header class="top"><strong>Smart Parking · Admin</strong><a href="{{ url_for('multi_site_prediction') }}">View location forecasts</a></header>
-  <main class="container">
-    <section class="card">
-      <h1>Configure locations and floors</h1>
-      <p class="muted">Assign existing parking bay IDs to a location and floor. The app adds location and floor fields to older databases automatically; existing bays are labelled Main Location · Ground Floor until reassigned.</p>
-      {% if error_message %}<div class="notice error">{{ error_message }}</div>{% endif %}
-      {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="notice">{{ message }}</div>{% endfor %}{% endwith %}
-  <h2>Add bays</h2>
-      <p class="muted">Create a numbered run of available bays, for example NC-B1-001 through NC-B1-120. Bay names need to be unique across all locations.</p>
-      <form method="post" class="form">
-        <input type="hidden" name="action" value="add_bays">
-        <div class="field"><label for="new_location">Location</label><input id="new_location" name="new_location" maxlength="120" placeholder="North Campus" required></div>
-        <div class="field"><label for="new_floor">Floor</label><input id="new_floor" name="new_floor" maxlength="60" placeholder="Level B1" required></div>
-        <div class="field"><label for="slot_prefix">Bay prefix</label><input id="slot_prefix" name="slot_prefix" maxlength="35" placeholder="NC-B1" required></div>
-        <div class="field"><label for="first_number">First #</label><input id="first_number" name="first_number" type="number" min="0" value="1" required></div>
-        <div class="field"><label for="bay_count">Quantity</label><input id="bay_count" name="bay_count" type="number" min="1" max="1000" placeholder="120" required></div>
-        <button class="button" type="submit">Add bays</button>
-      </form>
-      <h2 style="margin-top:24px">Assign existing bays</h2>
-      <p class="muted">Use database IDs from the table below, separated by commas, to move a group of existing bays to a location and floor.</p>
-      <form method="post" class="form">
-        <input type="hidden" name="action" value="assign">
-        <div class="field wide"><label for="slot_ids">Parking bay IDs</label><input id="slot_ids" name="slot_ids" placeholder="Example: 1, 2, 3, 4" required></div>
-        <div class="field"><label for="location_name">Location</label><input id="location_name" name="location_name" maxlength="120" placeholder="North Campus" required></div>
-        <div class="field"><label for="floor_name">Floor</label><input id="floor_name" name="floor_name" maxlength="60" placeholder="Level B1" required></div>
-        <button class="button" type="submit">Assign bays</button>
-      </form>
-      <div class="tip">Use names such as “Level B1”, “Ground Floor”, or “Level 2”. The parking map and reservations use the database bay ID, so display bay names may repeat between locations if your database allows it.</div>
+  <header class="top"><strong>Smart Parking · Admin</strong><a href="{{ url_for('home') }}">Back to live dashboard</a></header>
+  <nav class="page-nav"><div class="page-nav-inner">
+    <a href="{{ url_for('home') }}" class="nav-item">🏠 Dashboard</a>
+    <a href="{{ url_for('multi_site_prediction') }}" class="nav-item">🤖 AI Prediction</a>
+    <a href="{{ url_for('reservations') }}" class="nav-item">📋 Reservations</a>
+    <a href="{{ url_for('entry_exit_history') }}" class="nav-item">🕘 Entry / Exit History</a>
+    <a href="{{ url_for('admin_dashboard') }}" class="nav-item">⚙️ Admin Dashboard</a>
+    <a href="{{ url_for('parking_layout_admin') }}" class="nav-item active">🅿️ Parking Layout</a>
+  </div></nav>
+
+  <main class="layout-shell">
+    <div class="layout-heading">
+      <div>
+        <p class="eyebrow">Building overview</p>
+        <h1>Parking layout</h1>
+        <p>View bay capacity and live status across all three floors. Bay statuses follow the same live data shown on the dashboard.</p>
+      </div>
+      <span class="live-tag"><span class="live-dot"></span>Live layout</span>
+    </div>
+
+    {% if error_message %}<div class="layout-panel empty-state">{{ error_message }}</div>{% endif %}
+
+    <section class="floor-overview" aria-label="Floor capacity summary">
+      {% for floor_name, floor_code, floor_capacity, accent, tint, icon in [
+        ('Ground Floor', 'F0', 15, '#2563eb', '#eff6ff', 'P1'),
+        ('First Floor', 'F1', 10, '#7c3aed', '#f5f3ff', 'P2'),
+        ('Second Floor', 'F2', 8, '#0891b2', '#ecfeff', 'P3')
+      ] %}
+        {% set ns = namespace(available=0, occupied=0, reserved=0, total=0) %}
+        {% for slot in slots if slot.floor_name == floor_name %}
+          {% set ns.total = ns.total + 1 %}
+          {% if slot.status|lower == 'available' %}{% set ns.available = ns.available + 1 %}
+          {% elif slot.status|lower == 'occupied' %}{% set ns.occupied = ns.occupied + 1 %}
+          {% elif slot.status|lower == 'reserved' %}{% set ns.reserved = ns.reserved + 1 %}{% endif %}
+        {% endfor %}
+        <article class="floor-card" data-floor-summary="{{ floor_name }}" style="--floor-accent:{{ accent }};--floor-tint:{{ tint }}">
+          <div class="floor-card-head"><div><h2>{{ floor_name }}</h2><span class="floor-code">{{ floor_code }}</span></div><span class="floor-icon">{{ icon }}</span></div>
+          <div class="floor-total"><strong class="floor-live-total">{{ ns.total }}</strong><span>bays live · {{ floor_capacity }} total capacity</span></div>
+          <div class="floor-card-foot">
+            <span class="mini-count available"><b class="floor-live-available">{{ ns.available }}</b> available</span>
+            <span class="mini-count occupied"><b class="floor-live-occupied">{{ ns.occupied }}</b> occupied</span>
+            <span class="mini-count reserved"><b class="floor-live-reserved">{{ ns.reserved }}</b> reserved</span>
+          </div>
+        </article>
+      {% endfor %}
     </section>
-    <section class="card">
-      <h2>Configured bays ({{ slots|length }})</h2>
-      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Bay</th><th>Current status</th><th>Location</th><th>Floor</th></tr></thead><tbody>
-        {% for slot in slots %}<tr><td>{{ slot.id }}</td><td><strong>{{ slot.slot_number }}</strong></td><td class="status">{{ slot.status }}</td><td>{{ slot.location_name }}</td><td>{{ slot.floor_name }}</td></tr>
-        {% else %}<tr><td colspan="5">No parking bays found.</td></tr>{% endfor %}
-      </tbody></table></div>
+
+    <section class="layout-panel">
+      <div class="panel-head">
+        <div><h2>Parking bays <span style="color:#94a3b8;font-weight:500">({{ slots|length }})</span></h2><p>Browse configured bays and their current state.</p></div>
+        <div class="layout-tools">
+          <select id="floorFilter" aria-label="Filter by floor">
+            <option value="">All floors</option><option>Ground Floor</option><option>First Floor</option><option>Second Floor</option>
+          </select>
+          <input id="baySearch" type="search" placeholder="Search bay, e.g. F0-001" aria-label="Search bay">
+        </div>
+      </div>
+
+      {% for floor_name, floor_code in [('Ground Floor', 'F0'), ('First Floor', 'F1'), ('Second Floor', 'F2')] %}
+        {% set floor_slots = slots|selectattr('floor_name', 'equalto', floor_name)|list %}
+        <section class="floor-section" data-floor="{{ floor_name }}">
+          <div class="floor-section-head"><h3>{{ floor_name }}</h3><span>{{ floor_slots|length }} bays</span></div>
+          {% if floor_slots %}
+            <div class="bay-grid">
+              {% for slot in floor_slots %}
+                {% set bay_status = slot.status|lower if slot.status|lower in ['available', 'occupied', 'reserved'] else 'unknown' %}
+                <article class="bay-item" data-bay="{{ slot.slot_number|lower }}" data-status="{{ bay_status }}">
+                  <span class="bay-name">{{ slot.slot_number }}</span>
+                  <span class="status-pill {{ bay_status }}">{{ bay_status }}</span>
+                </article>
+              {% endfor %}
+            </div>
+          {% else %}<div class="empty-state">No bays configured on this floor.</div>{% endif %}
+        </section>
+      {% endfor %}
+      <div class="empty-state" id="noBaysFound" hidden>No bays match this filter.</div>
     </section>
   </main>
+
+  <script>
+    const floorFilter = document.getElementById("floorFilter");
+    const baySearch = document.getElementById("baySearch");
+    const sections = [...document.querySelectorAll(".floor-section")];
+    const noResults = document.getElementById("noBaysFound");
+    function filterBays() {
+      const floor = floorFilter.value;
+      const query = baySearch.value.trim().toLowerCase();
+      let visible = 0;
+      sections.forEach(section => {
+        let sectionVisible = 0;
+        section.querySelectorAll(".bay-item").forEach(bay => {
+          const match = (!floor || section.dataset.floor === floor) && bay.dataset.bay.includes(query);
+          bay.hidden = !match;
+          if (match) sectionVisible++;
+        });
+        section.hidden = sectionVisible === 0;
+        visible += sectionVisible;
+      });
+      noResults.hidden = visible !== 0;
+    }
+    floorFilter.addEventListener("change", filterBays);
+    baySearch.addEventListener("input", filterBays);
+
+    async function refreshLiveLayout() {
+      try {
+        const response = await fetch("/api/parking-status", {cache: "no-store"});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!Array.isArray(data.slots)) return;
+        const liveSlots = new Map(data.slots.map(slot => [
+          `${slot.floor_name || "Ground Floor"}|${String(slot.slot_number || "").toLowerCase()}`,
+          slot
+        ]));
+        document.querySelectorAll(".bay-item").forEach(bay => {
+          const key = `${bay.closest(".floor-section").dataset.floor}|${bay.dataset.bay}`;
+          const slot = liveSlots.get(key);
+          if (!slot) return;
+          const status = ["available", "occupied", "reserved"].includes(String(slot.status).toLowerCase())
+            ? String(slot.status).toLowerCase() : "unknown";
+          bay.dataset.status = status;
+          const badge = bay.querySelector(".status-pill");
+          badge.className = `status-pill ${status}`;
+          badge.textContent = status;
+        });
+        document.querySelectorAll("[data-floor-summary]").forEach(card => {
+          const floorSlots = data.slots.filter(slot => (slot.floor_name || "Ground Floor") === card.dataset.floorSummary);
+          const count = status => floorSlots.filter(slot => String(slot.status).toLowerCase() === status).length;
+          card.querySelector(".floor-live-total").textContent = floorSlots.length;
+          card.querySelector(".floor-live-available").textContent = count("available");
+          card.querySelector(".floor-live-occupied").textContent = count("occupied");
+          card.querySelector(".floor-live-reserved").textContent = count("reserved");
+        });
+      } catch (error) {
+        console.error("Could not refresh parking layout:", error);
+      }
+    }
+    refreshLiveLayout();
+    setInterval(refreshLiveLayout, 5000);
+  </script>
 </body>
 </html>
