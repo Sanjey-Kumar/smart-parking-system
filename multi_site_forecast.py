@@ -14,6 +14,10 @@ FEATURES = [
     "same_hour_yesterday", "same_hour_last_week", "recent_3h_rate",
 ]
 MIN_BAY_HISTORY_HOURS = 24
+# Keep request-time training bounded for small cloud instances. Sampling is
+# distributed across bays so one long history cannot dominate the model.
+MAX_TRAINING_ROWS = 6000
+MAX_TRAINING_ROWS_PER_BAY = 256
 _CLASSIFIER_CACHE = {}
 
 
@@ -123,11 +127,25 @@ def forecast_bays(history_rows: list[dict], slot_rows: list[dict], target_dateti
         return probability, source
 
     train_x, train_y = [], []
-    for slot_id, history in states.items():
+    eligible_histories = [
+        (slot_id, history) for slot_id, history in states.items()
+        if len(history) > 1
+    ]
+    bay_sample_limit = min(
+        MAX_TRAINING_ROWS_PER_BAY,
+        max(1, MAX_TRAINING_ROWS // max(1, len(eligible_histories))),
+    )
+    for slot_id, history in eligible_histories:
         metadata = slots_by_id.get(slot_id, {})
         location = str(metadata.get("location_name") or "Main Location")
         floor = str(metadata.get("floor_name") or "Ground Floor")
-        for when in history.index[1:]:
+        candidate_times = history.index[1:]
+        if len(candidate_times) > bay_sample_limit:
+            sample_indices = np.linspace(
+                0, len(candidate_times) - 1, num=bay_sample_limit, dtype=int
+            )
+            candidate_times = candidate_times[sample_indices]
+        for when in candidate_times:
             if when - pd.Timedelta(hours=1) not in history.index:
                 continue
             train_x.append(_features(slot_id, location_codes[location], floor_codes[floor], when, history))
@@ -146,13 +164,9 @@ def forecast_bays(history_rows: list[dict], slot_rows: list[dict], target_dateti
     if cache_key not in _CLASSIFIER_CACHE:
         classifier = None
         if len(train_y) >= 80 and len(set(train_y)) > 1:
-            if len(train_y) > 100_000:
-                selected = np.random.default_rng(42).choice(len(train_y), 100_000, replace=False)
-                train_x = [train_x[index] for index in selected]
-                train_y = [train_y[index] for index in selected]
             classifier = RandomForestClassifier(
-                n_estimators=40, max_depth=12, min_samples_leaf=8,
-                class_weight="balanced_subsample", random_state=42, n_jobs=-1,
+                n_estimators=20, max_depth=8, min_samples_leaf=10,
+                class_weight="balanced_subsample", random_state=42, n_jobs=1,
             )
             classifier.fit(pd.DataFrame(train_x, columns=FEATURES), train_y)
         _CLASSIFIER_CACHE.clear()
