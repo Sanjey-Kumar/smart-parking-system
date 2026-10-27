@@ -15,6 +15,7 @@ import secrets
 import pickle
 import threading
 from pathlib import Path
+from booking_expiry import expire_bookings
 from db_config import get_db_config
 from multi_site_forecast import forecast_bays
 
@@ -437,9 +438,26 @@ def load_floor_seed_history(slot_rows, target_datetime):
     return history
 
 
+def hourly_booking_end(start, until_time="", duration_value="1"):
+    """Resolve an exact end time; an earlier clock time means the next day."""
+    if until_time:
+        clock = datetime.strptime(until_time, "%H:%M").time()
+        end = datetime.combine(start.date(), clock)
+        if end < start:
+            end += timedelta(days=1)
+    else:
+        # Preserve old forecast/suggestion links that supply duration in hours.
+        minutes = float(duration_value) * 60
+        if not 1 <= minutes <= 720 or abs(minutes - round(minutes)) > .00001:
+            raise ValueError("Choose a parking period from 1 minute to 12 hours.")
+        end = start + timedelta(minutes=round(minutes))
+    if not timedelta(0) < end - start <= timedelta(hours=12):
+        raise ValueError("Till time must be after the start, within 12 hours.")
+    return end
+
+
 def get_bay_forecast_data(target_datetime):
     """Load live bay metadata and the last 90 days of hourly sensor states."""
-    target_datetime = target_datetime.replace(minute=0, second=0, microsecond=0)
     connection = cursor = None
     try:
         connection = get_db_connection()
@@ -491,7 +509,7 @@ def ensure_reservation_owner_column(cursor):
             "ADD INDEX idx_reservations_owner_user_id (owner_user_id)"
         )
 
-    for column_name in ("booking_start", "booking_end"):
+    for column_name in ("booking_start", "booking_end", "cancelled_at"):
         cursor.execute(
             "SHOW COLUMNS FROM reservations LIKE %s",
             (column_name,),
@@ -3199,7 +3217,6 @@ def multi_site_forecast_api():
             datetime.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         )
         booking_target = target
-        target = target.replace(minute=0, second=0, microsecond=0)
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         ensure_parking_layout_columns(cursor)
@@ -3336,22 +3353,35 @@ def booking_advice_api():
     try:
         location = request.args.get("location", "").strip()
         floor = request.args.get("floor", "").strip()
+        booking_mode = request.args.get("mode", "hours")
         start_value = request.args.get("start", "").strip()
-        duration = int(request.args.get("duration", "1"))
         requested_slot_id = request.args.get("slot_id", type=int)
         all_location_floors = request.args.get("all_floors") == "1" and requested_slot_id is None
-        start = datetime.strptime(start_value, "%Y-%m-%dT%H:%M")
+        now = datetime.now()
+        if booking_mode == "date_range":
+            start_date = datetime.strptime(request.args.get("date_from", ""), "%Y-%m-%d").date()
+            end_date = datetime.strptime(request.args.get("date_to", ""), "%Y-%m-%d").date()
+            if start_date < now.date() or end_date < start_date:
+                return jsonify({"error": "Choose a valid current or future date range."}), 400
+            range_days = (end_date - start_date).days + 1
+            if range_days > 30 or end_date > (now + timedelta(days=30)).date():
+                return jsonify({"error": "Date-range bookings can cover up to 30 days within the next 30 days."}), 400
+            start = datetime.combine(start_date, datetime.min.time())
+            end = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+            duration = range_days * 24
+        elif booking_mode == "hours":
+            start = datetime.strptime(start_value, "%Y-%m-%dT%H:%M")
+            end = hourly_booking_end(start, request.args.get("until", "").strip(), request.args.get("duration", "1"))
+            duration = (end - start).total_seconds() / 3600
+            if start < now - timedelta(minutes=1):
+                return jsonify({"error": "Choose a booking time that has not passed."}), 400
+            if start > now + timedelta(days=30):
+                return jsonify({"error": "Bookings can be checked up to 30 days ahead."}), 400
+            end = start + timedelta(hours=duration)
+        else:
+            return jsonify({"error": "Choose a valid booking type."}), 400
         if not location or not floor:
             return jsonify({"error": "Choose a location and floor."}), 400
-        if duration < 1 or duration > 12:
-            return jsonify({"error": "Booking duration must be between 1 and 12 hours."}), 400
-        now = datetime.now()
-        if start < now - timedelta(minutes=1):
-            return jsonify({"error": "Choose a booking time that has not passed."}), 400
-        if start > now + timedelta(days=30):
-            return jsonify({"error": "Bookings can be checked up to 30 days ahead."}), 400
-
-        end = start + timedelta(hours=duration)
         search_end = max(end, start + timedelta(days=7, hours=duration))
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
@@ -3467,14 +3497,25 @@ def booking_advice_api():
 
         alternative = None
         if not immediate_alternatives:
-            candidate = start.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-            duration_end = start + timedelta(hours=duration)
-            earliest_after_booking = duration_end.replace(minute=0, second=0, microsecond=0)
-            if earliest_after_booking < duration_end:
-                earliest_after_booking += timedelta(hours=1)
-            candidate = max(candidate, earliest_after_booking)
-            for _ in range(24 * 7):
-                candidate_end = candidate + timedelta(hours=duration)
+            if booking_mode == "date_range":
+                # Keep date-range suggestions aligned to whole days and preserve
+                # the requested inclusive number of days.
+                candidate = end
+                candidate_step = timedelta(days=1)
+                candidate_count = 7
+                candidate_duration = timedelta(days=duration // 24)
+            else:
+                candidate = start.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+                duration_end = start + timedelta(hours=duration)
+                earliest_after_booking = duration_end.replace(minute=0, second=0, microsecond=0)
+                if earliest_after_booking < duration_end:
+                    earliest_after_booking += timedelta(hours=1)
+                candidate = max(candidate, earliest_after_booking)
+                candidate_step = timedelta(hours=1)
+                candidate_count = 24 * 7
+                candidate_duration = timedelta(hours=duration)
+            for _ in range(candidate_count):
+                candidate_end = candidate + candidate_duration
                 candidate_slots = [
                     slot for slot in slots
                     if not is_booked(slot["id"], candidate, candidate_end)
@@ -3491,7 +3532,7 @@ def booking_advice_api():
                     alternative["booking_end"] = candidate_end.strftime("%Y-%m-%dT%H:%M")
                     alternative["reason"] = "Suggested earliest time with an unbooked bay, ranked by the AI forecast."
                     break
-                candidate += timedelta(hours=1)
+                candidate += candidate_step
 
         return jsonify({
             "location_name": location,
@@ -3549,6 +3590,7 @@ def home():
         ensure_parking_layout_columns(cursor)
         ensure_fixed_floor_capacity(cursor)
         ensure_reservation_owner_column(cursor)
+        expire_bookings(cursor)
         connection.commit()
 
         cursor.execute(
@@ -3574,17 +3616,16 @@ def home():
         )
         live_bookings = cursor.fetchall()
         slots_by_id = {int(slot["id"]): slot for slot in parking_slots}
-        vehicle_inside_slot_ids = set()
+        current_booking_slot_ids = set()
         for booking in live_bookings:
             slot = slots_by_id.get(int(booking["slot_id"]))
             if slot is None:
                 continue
-            if int(booking.get("inside_count") or 0):
-                vehicle_inside_slot_ids.add(int(booking["slot_id"]))
-                slot["status"] = "occupied"
+            current_booking_slot_ids.add(int(booking["slot_id"]))
+            has_vehicle_inside = int(booking.get("inside_count") or 0) > 0
+            slot["status"] = "occupied" if has_vehicle_inside else "reserved"
+            if has_vehicle_inside:
                 slot["vehicle_number"] = booking.get("vehicle_number")
-            else:
-                slot["status"] = "reserved"
 
         cursor.execute(
             """SELECT r.slot_id, MIN(r.booking_start) AS next_booking_start,
@@ -3602,9 +3643,9 @@ def home():
                 next_start = booking.get("next_booking_start")
                 slot["upcoming_booking_start"] = next_start.strftime("%Y-%m-%dT%H:%M:%S") if next_start else None
                 slot["booking_conflicts_next_hour"] = bool(booking.get("conflicts_next_hour"))
-                # Future bookings override dataset-simulated occupancy. Only a
-                # vehicle with a live inside-entry remains occupied now.
-                if int(booking["slot_id"]) not in vehicle_inside_slot_ids:
+                # Current bookings remain reserved until arrival is recorded;
+                # future bookings also override the dataset as reserved.
+                if int(booking["slot_id"]) not in current_booking_slot_ids:
                     slot["status"] = "reserved"
 
     except mysql.connector.Error as e:
@@ -3806,6 +3847,7 @@ def parking_status():
         )
 
         ensure_fixed_floor_capacity(cursor)
+        expire_bookings(cursor)
         connection.commit()
 
         cursor.execute(
@@ -3831,17 +3873,16 @@ def parking_status():
         )
         live_bookings = cursor.fetchall()
         slots_by_id = {int(slot["id"]): slot for slot in parking_slots}
-        vehicle_inside_slot_ids = set()
+        current_booking_slot_ids = set()
         for booking in live_bookings:
             slot = slots_by_id.get(int(booking["slot_id"]))
             if slot is None:
                 continue
-            if int(booking.get("inside_count") or 0):
-                vehicle_inside_slot_ids.add(int(booking["slot_id"]))
-                slot["status"] = "occupied"
+            current_booking_slot_ids.add(int(booking["slot_id"]))
+            has_vehicle_inside = int(booking.get("inside_count") or 0) > 0
+            slot["status"] = "occupied" if has_vehicle_inside else "reserved"
+            if has_vehicle_inside:
                 slot["vehicle_number"] = booking.get("vehicle_number")
-            else:
-                slot["status"] = "reserved"
 
         cursor.execute(
             """SELECT r.slot_id, MIN(r.booking_start) AS next_booking_start,
@@ -3859,7 +3900,7 @@ def parking_status():
                 next_start = booking.get("next_booking_start")
                 slot["upcoming_booking_start"] = next_start.strftime("%Y-%m-%dT%H:%M:%S") if next_start else None
                 slot["booking_conflicts_next_hour"] = bool(booking.get("conflicts_next_hour"))
-                if int(booking["slot_id"]) not in vehicle_inside_slot_ids:
+                if int(booking["slot_id"]) not in current_booking_slot_ids:
                     slot["status"] = "reserved"
 
     except mysql.connector.Error as e:
@@ -4653,6 +4694,8 @@ def reserve(slot_number, slot_id=None):
         )
 
         ensure_reservation_owner_column(cursor)
+        expire_bookings(cursor)
+        connection.commit()
 
         # -------------------------------------------------
         # GET SELECTED SLOT
@@ -4708,18 +4751,31 @@ def reserve(slot_number, slot_id=None):
             .upper()
         )
 
-        booking_start_value = request.form.get("booking_start", "").strip()
+        booking_mode = request.form.get("booking_mode", "hours")
+        current_time = datetime.now()
         try:
-            booking_start = datetime.strptime(booking_start_value, "%Y-%m-%dT%H:%M")
-            duration_hours = int(request.form.get("duration_hours", "1"))
-            if duration_hours < 1 or duration_hours > 12:
-                raise ValueError("Choose a duration from 1 to 12 hours.")
-            booking_end = booking_start + timedelta(hours=duration_hours)
-            current_time = datetime.now()
-            if booking_start < current_time - timedelta(minutes=1):
-                raise ValueError("Choose a booking time that has not passed.")
-            if booking_start > current_time + timedelta(days=30):
-                raise ValueError("Bookings can be made up to 30 days ahead.")
+            if booking_mode == "date_range":
+                start_date = datetime.strptime(request.form.get("booking_from", "").strip(), "%Y-%m-%d").date()
+                end_date = datetime.strptime(request.form.get("booking_to", "").strip(), "%Y-%m-%d").date()
+                if start_date < current_time.date() or end_date < start_date:
+                    raise ValueError("Choose a valid current or future date range.")
+                range_days = (end_date - start_date).days + 1
+                if range_days > 30 or end_date > (current_time + timedelta(days=30)).date():
+                    raise ValueError("Date-range bookings can cover up to 30 days within the next 30 days.")
+                booking_start = datetime.combine(start_date, datetime.min.time())
+                booking_end = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+                duration_hours = range_days * 24
+            elif booking_mode == "hours":
+                booking_start_value = request.form.get("booking_start", "").strip()
+                booking_start = datetime.strptime(booking_start_value, "%Y-%m-%dT%H:%M")
+                booking_end = hourly_booking_end(booking_start, request.form.get("booking_until", "").strip(), request.form.get("duration_hours", "1"))
+                duration_hours = (booking_end - booking_start).total_seconds() / 3600
+                if booking_start < current_time - timedelta(minutes=1):
+                    raise ValueError("Choose a booking time that has not passed.")
+                if booking_start > current_time + timedelta(days=30):
+                    raise ValueError("Bookings can be made up to 30 days ahead.")
+            else:
+                raise ValueError("Choose a valid booking type.")
         except ValueError as error:
             flash(str(error) or "Choose a valid booking date and time.", "error")
             return render_template("reserve.html", slot=slot,
@@ -4859,8 +4915,7 @@ def reserve(slot_number, slot_id=None):
                 user_name=session.get("user_name", ""),
             )
 
-        # Future appointments do not change the live status. Active bookings
-        # are reflected as reserved by the status API during their time window.
+        # A current booking stays reserved until vehicle arrival is recorded.
         if is_booking_now:
             cursor.execute(
                 """UPDATE parking_slots
@@ -5039,6 +5094,8 @@ def reservations():
         )
 
         ensure_reservation_owner_column(cursor)
+        expire_bookings(cursor)
+        connection.commit()
         ensure_parking_layout_columns(cursor)
 
         # -------------------------------------------------
@@ -5089,11 +5146,16 @@ def reservations():
                 r.reservation_time,
                 r.booking_start,
                 r.booking_end,
+                r.cancelled_at,
                 r.status,
                 r.owner_user_id,
                 p.slot_number,
                 p.location_name,
-                p.floor_name
+                p.floor_name,
+                (SELECT COUNT(*) FROM parking_entries e
+                 WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count,
+                (SELECT MAX(e.entry_time) FROM parking_entries e
+                 WHERE e.reservation_id = r.id AND e.status = 'inside') AS arrival_time
             FROM reservations r
             LEFT JOIN parking_slots p
                 ON r.slot_id = p.id
@@ -5104,6 +5166,7 @@ def reservations():
         )
 
         reservations_data = cursor.fetchall()
+        now = datetime.now()
 
         for reservation in reservations_data:
             owner_user_id = reservation.get("owner_user_id")
@@ -5113,12 +5176,32 @@ def reservations():
             )
             can_manage = is_admin or is_owner
 
-            # These flags let reservations.html show QR/Cancel
-            # actions only to the booking owner or an admin.
+            # Only the booking owner or an admin can manage or check in a bay.
             reservation["is_owner"] = is_owner
             reservation["can_manage"] = can_manage
+            is_current = (
+                not reservation.get("booking_start")
+                or (reservation["booking_start"] <= now < reservation["booking_end"])
+            )
+            reservation["can_mark_arrived"] = (
+                can_manage
+                and str(reservation.get("status") or "").lower() == "active"
+                and is_current
+                and int(reservation.get("inside_count") or 0) == 0
+            )
+
+            reservation["arrival_opens_at"] = (
+                reservation.get("booking_start")
+                if can_manage
+                and str(reservation.get("status") or "").lower() == "active"
+                and reservation.get("booking_start")
+                and now < reservation["booking_start"]
+                and int(reservation.get("inside_count") or 0) == 0
+                else None
+            )
 
             if not can_manage:
+                reservation["arrival_time"] = None
                 reservation["vehicle_number"] = None
                 reservation["customer_name"] = "Reserved"
 
@@ -5750,6 +5833,98 @@ def qr_exit(reservation_id):
 
 
 # =========================================================
+# RECORD VEHICLE ARRIVAL
+# =========================================================
+
+@app.route("/arrive/<int:reservation_id>", methods=["POST"])
+@login_required
+def mark_reservation_arrival(reservation_id):
+    connection = cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True, buffered=True)
+        ensure_reservation_owner_column(cursor)
+        connection.commit()
+        connection.start_transaction()
+
+        cursor.execute(
+            """SELECT r.id, r.slot_id, r.vehicle_number, r.customer_name,
+                      r.owner_user_id, r.status, r.booking_start, r.booking_end,
+                      (SELECT COUNT(*) FROM parking_entries e
+                       WHERE e.reservation_id = r.id AND e.status = 'inside') AS inside_count,
+                      p.slot_number
+               FROM reservations r
+               LEFT JOIN parking_slots p ON p.id = r.slot_id
+               WHERE r.id = %s FOR UPDATE""",
+            (reservation_id,),
+        )
+        reservation = cursor.fetchone()
+        if reservation is None or str(reservation.get("status") or "").lower() != "active":
+            connection.rollback()
+            flash("Active reservation not found.", "error")
+            return redirect(url_for("reservations"))
+
+        is_owner = (
+            reservation.get("owner_user_id") is not None
+            and str(reservation.get("owner_user_id")) == str(session.get("user_id"))
+        )
+        if not session.get("is_admin", False) and not is_owner:
+            connection.rollback()
+            flash("You can only record arrival for your own reservation.", "error")
+            return redirect(url_for("reservations"))
+
+        now = datetime.now()
+        if reservation.get("booking_start") and not (
+            reservation["booking_start"] <= now < reservation["booking_end"]
+        ):
+            connection.rollback()
+            flash("Arrival can only be recorded during the booking period.", "error")
+            return redirect(url_for("reservations"))
+        if int(reservation.get("inside_count") or 0) > 0:
+            connection.rollback()
+            flash("Vehicle arrival has already been recorded.", "info")
+            return redirect(url_for("reservations"))
+
+        cursor.execute(
+            """INSERT INTO parking_entries (reservation_id, entry_time, status)
+               VALUES (%s, NOW(), 'inside')""",
+            (reservation_id,),
+        )
+        cursor.execute(
+            """UPDATE parking_slots
+               SET status = 'occupied', vehicle_number = %s,
+                   reserved_by = %s, reserved_at = NOW()
+               WHERE id = %s""",
+            (reservation.get("vehicle_number"), reservation.get("customer_name"), reservation["slot_id"]),
+        )
+        connection.commit()
+        flash(f"Arrival recorded. {reservation.get('slot_number') or 'The bay'} is now occupied.", "success")
+        return redirect(url_for("reservations"))
+
+    except Exception as error:
+        if connection is not None:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+        print("RECORD ARRIVAL ERROR:", error)
+        flash("Could not record vehicle arrival.", "error")
+        return redirect(url_for("reservations"))
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if connection is not None:
+            try:
+                if connection.is_connected():
+                    connection.close()
+            except Exception:
+                pass
+
+
+# =========================================================
 # CANCEL RESERVATION
 # =========================================================
 
@@ -5847,12 +6022,17 @@ def cancel_reservation(
                 url_for("reservations")
             )
 
-        if int(reservation.get("inside_count") or 0) > 0:
+        # Lock entry records as well: arrival and cancellation must not leave
+        # an open inside record attached to a cancelled booking.
+        cursor.execute(
+            "SELECT id FROM parking_entries WHERE reservation_id = %s "
+            "AND status = 'inside' FOR UPDATE",
+            (reservation_id,),
+        )
+        inside_entries = cursor.fetchall()
+        if inside_entries:
             connection.rollback()
-            flash(
-                "This booking cannot be cancelled while its vehicle is inside.",
-                "error"
-            )
+            flash("Arrived bookings cannot be cancelled.", "info")
             return redirect(url_for("reservations"))
 
         # -------------------------------------------------
@@ -5862,7 +6042,7 @@ def cancel_reservation(
         cursor.execute(
             """
             UPDATE reservations
-            SET status = 'cancelled'
+            SET status = 'cancelled', cancelled_at = NOW()
             WHERE id = %s
             AND status = 'active'
             """,
@@ -5920,9 +6100,14 @@ def cancel_reservation(
             slot_status = "occupied"
             slot_vehicle = inside_reservation.get("vehicle_number")
             slot_reserved_by = inside_reservation.get("customer_name")
-        elif current_reservation or other_reservation:
+        elif current_reservation:
             slot_status = "reserved"
-            active = current_reservation or other_reservation
+            active = current_reservation
+            slot_vehicle = active.get("vehicle_number")
+            slot_reserved_by = active.get("customer_name")
+        elif other_reservation:
+            slot_status = "reserved"
+            active = other_reservation
             slot_vehicle = active.get("vehicle_number")
             slot_reserved_by = active.get("customer_name")
         else:
@@ -5963,7 +6148,7 @@ def cancel_reservation(
         )
 
         return redirect(
-            url_for("home")
+            url_for("reservations")
         )
 
     except mysql.connector.Error as e:

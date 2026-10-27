@@ -211,6 +211,34 @@
             background: #fff;
         }
 
+        .booking-mode-options {
+            display: flex;
+            gap: 12px;
+            margin-top: 4px;
+        }
+        .booking-mode-option {
+            flex: 1;
+            display: flex !important;
+            align-items: center;
+            gap: 9px;
+            padding: 12px 14px;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            cursor: pointer;
+            background: #fff;
+        }
+        .booking-mode-option input {
+            width: auto !important;
+            margin: 0;
+            accent-color: #2563eb;
+        }
+        .booking-mode-option span { font-size: 14px; }
+        .booking-date-pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        [hidden] { display: none !important; }
         .booking-advice {
             display: none;
             margin: 10px 0 22px;
@@ -501,18 +529,50 @@
 
 
             <div class="form-group">
-                <label for="booking_start">Booking date and start time</label>
-                <input class="booking-field" type="datetime-local" id="booking_start" name="booking_start" required value="{{ request.form.get('booking_start', request.args.get('booking_start', '')) }}">
-                <div class="form-help">Choose when you need the bay. A future booking does not change its current live status.</div>
+                <label>Booking type</label>
+                {% set selected_booking_mode = request.form.get('booking_mode', request.args.get('booking_mode', 'hours')) %}
+                <div class="booking-mode-options">
+                    <label class="booking-mode-option">
+                        <input type="radio" name="booking_mode" value="hours" {% if selected_booking_mode != 'date_range' %}checked{% endif %}>
+                        <span>By hours</span>
+                    </label>
+                    <label class="booking-mode-option">
+                        <input type="radio" name="booking_mode" value="date_range" {% if selected_booking_mode == 'date_range' %}checked{% endif %}>
+                        <span>Date range</span>
+                    </label>
+                </div>
             </div>
 
-            <div class="form-group">
-                <label for="duration_hours">Parking duration</label>
-                <select class="booking-field" id="duration_hours" name="duration_hours">
-                    {% for hours in [1, 2, 3, 4, 6, 8, 12] %}
-                    <option value="{{ hours }}" {% if request.form.get('duration_hours', request.args.get('duration_hours', '1'))|int == hours %}selected{% endif %}>{{ hours }} hour{% if hours != 1 %}s{% endif %}</option>
-                    {% endfor %}
-                </select>
+            <div id="hourBookingFields">
+                <div class="form-group">
+                    <label for="booking_start">Booking date and start time</label>
+                    <input class="booking-field" type="datetime-local" id="booking_start" name="booking_start" value="{{ request.form.get('booking_start', request.args.get('booking_start', '')) }}">
+                    <div class="form-help">Choose a start time. A booking active now appears as occupied; a future booking appears as reserved.</div>
+                </div>
+                <div class="form-group">
+                    <label for="booking_until">Park until (till time)</label>
+                    <input class="booking-field" type="time" id="booking_until" name="booking_until" step="60" value="{{ request.form.get('booking_until', request.args.get('booking_until', '')) }}" aria-describedby="durationHelp durationSummary">
+                    <input type="hidden" id="duration_hours" name="duration_hours" value="{{ request.form.get('duration_hours', request.args.get('duration_hours', '1')) }}">
+                    <div class="form-help" id="durationHelp">Choose your end time, up to 12 hours after the start. An earlier clock time means the next day.</div>
+                    <div class="form-help" id="durationSummary" aria-live="polite"></div>
+                </div>
+            </div>
+
+            <div id="dateRangeFields" hidden>
+                <div class="form-group">
+                    <label>Date range</label>
+                    <div class="booking-date-pair">
+                        <div>
+                            <label for="booking_from">From date</label>
+                            <input class="booking-field" type="date" id="booking_from" name="booking_from" value="{{ request.form.get('booking_from', request.args.get('booking_from', '')) }}">
+                        </div>
+                        <div>
+                            <label for="booking_to">To date</label>
+                            <input class="booking-field" type="date" id="booking_to" name="booking_to" value="{{ request.form.get('booking_to', request.args.get('booking_to', '')) }}">
+                        </div>
+                    </div>
+                    <div class="form-help">Both dates are included, up to 30 days. Your bay stays reserved until you click Mark Arrived in My Reservations when you arrive, from the selected From date onward. Your actual arrival time is recorded.</div>
+                </div>
             </div>
 
             <div id="bookingAdvice" class="booking-advice" role="status" aria-live="polite"></div>
@@ -644,40 +704,116 @@
 (() => {
     const startInput = document.getElementById("booking_start");
     const durationInput = document.getElementById("duration_hours");
+    const untilInput = document.getElementById("booking_until");
+    const durationSummary = document.getElementById("durationSummary");
+    const dateFromInput = document.getElementById("booking_from");
+    const dateToInput = document.getElementById("booking_to");
+    const hourFields = document.getElementById("hourBookingFields");
+    const rangeFields = document.getElementById("dateRangeFields");
     const advice = document.getElementById("bookingAdvice");
     const query = new URLSearchParams(window.location.search);
     const nextHour = new Date();
     nextHour.setMinutes(0, 0, 0);
     nextHour.setHours(nextHour.getHours() + 1);
     const asLocal = value => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const asDate = value => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const today = asDate(new Date());
+    const maxDate = new Date();
+    maxDate.setDate(maxDate.getDate() + 30);
     startInput.min = asLocal(new Date());
+    dateFromInput.min = today;
+    dateToInput.min = today;
+    dateFromInput.max = asDate(maxDate);
+    dateToInput.max = asDate(maxDate);
     if (!startInput.value) startInput.value = query.get("booking_start") || asLocal(nextHour);
+    if (!dateFromInput.value && query.get("booking_from")) dateFromInput.value = query.get("booking_from");
+    if (!dateToInput.value && query.get("booking_to")) dateToInput.value = query.get("booking_to");
+
+    if (!untilInput.value && startInput.value) {
+        const end = new Date(startInput.value);
+        const hours = Number(durationInput.value);
+        end.setMinutes(end.getMinutes() + (Number.isFinite(hours) && hours > 0 && hours <= 12 ? hours * 60 : 60));
+        untilInput.value = asLocal(end).slice(11,16);
+    }
+    function updateDuration() {
+        untilInput.setCustomValidity("");
+        durationSummary.textContent = "";
+        if (!startInput.value || !untilInput.value) return false;
+        const start = new Date(startInput.value);
+        const end = new Date(startInput.value.slice(0,10) + "T" + untilInput.value);
+        if (end < start) end.setDate(end.getDate()+1);
+        const minutes = Math.round((end-start)/60000);
+        if (!(minutes > 0 && minutes <= 720)) {
+            untilInput.setCustomValidity("Choose an end time after the start, within 12 hours.");
+            durationSummary.textContent = "Choose an end time after the start, within 12 hours.";
+            return false;
+        }
+        durationInput.value = minutes / 60;
+        durationSummary.textContent = `Duration: ${Math.floor(minutes/60)}h ${minutes%60}m · Ends ${end.toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}`;
+        return true;
+    }
 
     let timer;
+    const mode = () => document.querySelector('input[name="booking_mode"]:checked')?.value || "hours";
+    function syncMode() {
+        const byDate = mode() === "date_range";
+        hourFields.hidden = byDate;
+        rangeFields.hidden = !byDate;
+        startInput.required = !byDate;
+        untilInput.required = !byDate;
+        untilInput.disabled = byDate;
+        dateFromInput.required = byDate;
+        dateToInput.required = byDate;
+        scheduleCheck();
+    }
+    function suggestionUrl(suggestion, data) {
+        const bayUrl = `/reserve-id/${encodeURIComponent(suggestion.slot_id)}`;
+        if (mode() === "date_range") {
+            const from = (suggestion.booking_start || "").slice(0, 10);
+            const end = new Date(suggestion.booking_end);
+            end.setDate(end.getDate() - 1);
+            return `${bayUrl}?booking_mode=date_range&booking_from=${encodeURIComponent(from)}&booking_to=${encodeURIComponent(asDate(end))}`;
+        }
+        return `${bayUrl}?booking_start=${encodeURIComponent(suggestion.booking_start)}&duration_hours=${data.duration_hours}`;
+    }
     async function checkTime() {
-        if (!startInput.value) return;
+        const byDate = mode() === "date_range";
+        if (byDate && (!dateFromInput.value || !dateToInput.value)) {
+            advice.style.display = "none";
+            return;
+        }
+        if (!byDate && !updateDuration()) {
+            advice.style.display = "none";
+            return;
+        }
         advice.style.display = "block";
-        advice.textContent = "Checking this floor’s bookings and AI availability forecast…";
+        advice.textContent = "Checking this floor’s bookings and availability…";
         const params = new URLSearchParams({
             location: {{ (slot.location_name or 'Main Location')|tojson }},
             floor: {{ (slot.floor_name or 'Ground Floor')|tojson }},
-            start: startInput.value,
-            duration: durationInput.value,
+            mode: byDate ? "date_range" : "hours",
             slot_id: {{ slot.id|tojson }}
         });
+        if (byDate) {
+            params.set("date_from", dateFromInput.value);
+            params.set("date_to", dateToInput.value);
+        } else {
+            params.set("start", startInput.value);
+            params.set("duration", durationInput.value);
+            params.set("until", untilInput.value);
+        }
         try {
             const response = await fetch(`/api/booking-advice?${params}`);
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || "Could not check availability.");
             const suggestion = data.suggested_booking;
             if (data.selected_slot_booked) {
-                let text = "This bay is already booked for the selected time.";
+                const text = "This bay is already booked for the selected period.";
                 if (suggestion) {
                     const when = new Date(suggestion.booking_start).toLocaleString();
-                    const link = `/reserve-id/${suggestion.slot_id}?booking_start=${encodeURIComponent(suggestion.booking_start)}&duration_hours=${data.duration_hours}`;
                     advice.replaceChildren(document.createTextNode(`${text} Suggested: ${suggestion.slot_number}, ${when} (${Math.round(suggestion.availability_probability * 100)}% predicted free; ${suggestion.prediction_source}). `));
                     const anchor = document.createElement("a");
-                    anchor.href = link;
+                    anchor.href = suggestionUrl(suggestion, data);
                     anchor.textContent = "Use this suggestion";
                     advice.append(anchor);
                     return;
@@ -687,15 +823,16 @@
             }
             if (data.available_now) {
                 const probability = suggestion ? Math.round(suggestion.availability_probability * 100) : 0;
-                advice.textContent = `No other booking conflicts with this bay. AI estimates it is ${probability}% likely to be free at the selected time.`;
+                advice.textContent = byDate
+                    ? `No reservation overlaps these dates. AI estimates ${probability}% availability for the selected period.`
+                    : `No other booking conflicts with this bay. AI estimates it is ${probability}% likely to be free at the selected time.`;
                 return;
             }
             if (suggestion) {
                 const when = new Date(suggestion.booking_start).toLocaleString();
-                const link = `/reserve-id/${suggestion.slot_id}?booking_start=${encodeURIComponent(suggestion.booking_start)}&duration_hours=${data.duration_hours}`;
-                advice.replaceChildren(document.createTextNode(`This bay is not free at the selected time. Suggested: Bay ${suggestion.slot_number}, ${when} (${Math.round(suggestion.availability_probability * 100)}% predicted free; ${suggestion.prediction_source}). `));
+                advice.replaceChildren(document.createTextNode(`This bay is not free for the selected period. Suggested: Bay ${suggestion.slot_number}, ${when} (${Math.round(suggestion.availability_probability * 100)}% predicted free; ${suggestion.prediction_source}). `));
                 const anchor = document.createElement("a");
-                anchor.href = link;
+                anchor.href = suggestionUrl(suggestion, data);
                 anchor.textContent = "Use this suggestion";
                 advice.append(anchor);
             } else {
@@ -705,10 +842,17 @@
             advice.textContent = error.message;
         }
     }
-    function scheduleCheck() { clearTimeout(timer); timer = setTimeout(checkTime, 250); }
+    function scheduleCheck() { clearTimeout(timer); if (mode() === "hours") updateDuration(); timer = setTimeout(checkTime, 250); }
     startInput.addEventListener("change", scheduleCheck);
-    durationInput.addEventListener("change", scheduleCheck);
-    checkTime();
+    untilInput.addEventListener("input", scheduleCheck);
+    dateFromInput.addEventListener("change", () => {
+        dateToInput.min = dateFromInput.value || today;
+        if (dateToInput.value && dateToInput.value < dateFromInput.value) dateToInput.value = dateFromInput.value;
+        scheduleCheck();
+    });
+    dateToInput.addEventListener("change", scheduleCheck);
+    document.querySelectorAll('input[name="booking_mode"]').forEach(input => input.addEventListener("change", syncMode));
+    syncMode();
 })();
 </script>
 

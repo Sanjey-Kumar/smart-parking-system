@@ -44,6 +44,30 @@ def _features(slot_id, location_code, floor_code, when, history):
 
 
 def forecast_bays(history_rows: list[dict], slot_rows: list[dict], target_datetime: datetime):
+    """Estimate at the selected minute by interpolating hourly probabilities."""
+    target = pd.Timestamp(target_datetime)
+    lower = target.floor("h")
+    weight = (target - lower).total_seconds() / 3600
+    # Both endpoints use only information available before the requested time.
+    history = [row for row in history_rows if pd.Timestamp(row["recorded_at"]) < target]
+    left = _forecast_hourly(history, slot_rows, lower)
+    right = {row["slot_id"]: row for row in _forecast_hourly(
+        history, slot_rows, lower + pd.Timedelta(hours=1)
+    )} if weight else {}
+    slots = {int(row["id"]): row for row in slot_rows}
+    results = []
+    for row in left:
+        probability = row["occupied_probability"]
+        source = row["prediction_source"]
+        if weight:
+            probability = (1 - weight) * probability + weight * right[row["slot_id"]]["occupied_probability"]
+            source += " (interpolated for selected minute)"
+        results.append(_prediction(slots[row["slot_id"]], probability, source,
+                                   row["training_hours"], target))
+    return results
+
+
+def _forecast_hourly(history_rows: list[dict], slot_rows: list[dict], target_datetime: datetime):
     """Predict occupancy probability per slot using hourly status history."""
     if not slot_rows:
         return []
@@ -193,12 +217,12 @@ def forecast_bays(history_rows: list[dict], slot_rows: list[dict], target_dateti
             probability = float(matches.mean())
             has_synthetic = bool("is_synthetic" in raw and raw.loc[raw["slot_id"] == slot_id, "is_synthetic"].eq(1).any())
             source = "Derived test_predictions.csv per-bay historical average" if has_synthetic else "Per-bay historical average (limited training history)"
-            predictions.append(_prediction(slot, probability, source, len(history), target))
+            predictions.append(_prediction(slot, probability, source, len(history), target, apply_live=False))
         else:
             probability, source = historical_profile(floor)
             if len(history) and "is_synthetic" in raw and raw.loc[raw["slot_id"] == slot_id, "is_synthetic"].eq(1).any():
                 source = "Derived from test_predictions.csv Actual: " + source if not source.startswith("Derived from test_predictions.csv") else source
-            predictions.append(_prediction(slot, probability, source, len(history), target))
+            predictions.append(_prediction(slot, probability, source, len(history), target, apply_live=False))
 
     if classifier is not None and prediction_rows:
         probabilities = classifier.predict_proba(
@@ -208,14 +232,14 @@ def forecast_bays(history_rows: list[dict], slot_rows: list[dict], target_dateti
         occupied_index = classes.index(1) if 1 in classes else None
         for (slot, history, source), row in zip(bay_metadata, probabilities):
             probability = float(row[occupied_index]) if occupied_index is not None else 0.0
-            predictions.append(_prediction(slot, probability, source, len(history), target))
+            predictions.append(_prediction(slot, probability, source, len(history), target, apply_live=False))
 
     return sorted(predictions, key=lambda item: (item["location_name"], item["floor_name"], item["slot_id"]))
 
 
-def _prediction(slot, probability, source, training_hours, target):
+def _prediction(slot, probability, source, training_hours, target, apply_live=True):
     status = str(slot.get("status") or "unknown").lower()
-    live_reserved = status == "reserved" and pd.Timestamp(target) <= pd.Timestamp.now().floor("h")
+    live_reserved = apply_live and status == "reserved" and pd.Timestamp(target) <= pd.Timestamp.now()
     if live_reserved:
         probability = 0.0
         source = "Bay is reserved and not available for a new booking"

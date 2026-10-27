@@ -6,6 +6,7 @@ import csv
 from datetime import datetime, timedelta
 from pathlib import Path
 from db_config import get_db_connection
+from booking_expiry import expire_bookings
 
 
 # ============================================================
@@ -24,7 +25,24 @@ def sleep_until_next_hour():
     """Keep dataset-driven bay states stable until the next booking hour."""
     now = datetime.now()
     seconds_to_hour = 3600 - (now.minute * 60 + now.second + now.microsecond / 1_000_000)
-    time.sleep(max(1, seconds_to_hour))
+    deadline = time.monotonic() + max(1, seconds_to_hour)
+    while time.monotonic() < deadline:
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+        connection = cursor = None
+        try:
+            connection = get_connection()
+            cursor = connection.cursor(dictionary=True)
+            expire_bookings(cursor)
+            connection.commit()
+        except Exception as error:
+            if connection is not None:
+                connection.rollback()
+            print("Booking expiry check failed:", error)
+        finally:
+            if cursor is not None:
+                cursor.close()
+            if connection is not None:
+                connection.close()
 
 
 def _nearest_seed_hour(floor_name, hour, profile):
@@ -145,6 +163,22 @@ HOURLY_DEMAND = {
 # GET TARGET OCCUPANCY
 # ============================================================
 
+# Demo demand keeps a visible mix of bays while retaining the dataset's trend.
+# A local seeded RNG makes each floor stable across refreshes in the same hour.
+DEMO_HOURLY_RATES = {
+    8: .25, 9: .35, 10: .45, 11: .50, 12: .55, 13: .60,
+    14: .50, 15: .45, 16: .55, 17: .65, 18: .60, 19: .50,
+    20: .40, 21: .25,
+}
+
+
+def get_demo_rate(hour, floor_name, dataset_rate):
+    baseline = DEMO_HOURLY_RATES.get(hour, .25)
+    rng = random.Random(f"{datetime.now():%Y-%m-%d}:{hour}:{floor_name}")
+    rate = .75 * baseline + .25 * dataset_rate + rng.uniform(-.04, .04)
+    return max(.20, min(.70, rate))
+
+
 def get_target_occupancy(hour, capacity, floor_name, demand_profiles):
     """Prefer the supplied hourly floor dataset over simulator-written history."""
     floor_profile = demand_profiles.get(floor_name)
@@ -169,6 +203,8 @@ def get_target_occupancy(hour, capacity, floor_name, demand_profiles):
         rate = HOURLY_DEMAND.get(hour, 3) / REFERENCE_CAPACITY
         profile_source = "fallback schedule"
 
+    rate = get_demo_rate(hour, floor_name, rate)
+    profile_source += " + demo demand"
     target = round(rate * capacity)
     print(
         f"{floor_name}: {profile_source} at {hour:02d}:00 = "
@@ -217,44 +253,8 @@ def run_forever():
             now = datetime.now()
             current_hour = now.hour
 
-            cursor.execute(
-                """UPDATE reservations r
-                   SET status = 'completed'
-                   WHERE r.status = 'active'
-                     AND r.booking_start IS NOT NULL
-                     AND r.booking_end <= %s
-                     AND NOT EXISTS (
-                         SELECT 1 FROM parking_entries e
-                         WHERE e.reservation_id = r.id AND e.status = 'inside'
-                     )""",
-                (now,),
-            )
-            cursor.execute(
-                """UPDATE parking_slots p
-                   SET status = 'available', vehicle_number = NULL,
-                       reserved_by = NULL, reserved_at = NULL
-                   WHERE p.status = 'reserved'
-                     AND EXISTS (
-                         SELECT 1 FROM reservations old_booking
-                         WHERE old_booking.slot_id = p.id
-                           AND old_booking.booking_start IS NOT NULL
-                           AND old_booking.booking_end <= %s
-                           AND old_booking.status = 'completed'
-                     )
-                     AND NOT EXISTS (
-                         SELECT 1 FROM reservations current_booking
-                         WHERE current_booking.slot_id = p.id
-                           AND current_booking.status = 'active'
-                           AND ((current_booking.booking_start IS NULL AND current_booking.booking_end IS NULL)
-                                OR (current_booking.booking_start <= %s AND current_booking.booking_end > %s))
-                     )
-                     AND NOT EXISTS (
-                         SELECT 1 FROM reservations inside_reservation
-                         INNER JOIN parking_entries e ON e.reservation_id = inside_reservation.id
-                         WHERE inside_reservation.slot_id = p.id AND e.status = 'inside'
-                     )""",
-                (now, now, now),
-            )
+            expire_bookings(cursor, now)
+            connection.commit()
 
             # ----------------------------------------------------
             # Parking closed outside operating hours
@@ -298,10 +298,9 @@ def run_forever():
             )
             scheduled_slots = {}
             for row in cursor.fetchall():
-                is_current_booking = row["booking_start"] <= now < row["booking_end"]
                 has_vehicle_inside = int(row.get("inside_count") or 0) > 0
                 scheduled_slots[int(row["slot_id"])] = (
-                    "occupied" if is_current_booking and has_vehicle_inside else "reserved"
+                    "occupied" if has_vehicle_inside else "reserved"
                 )
 
             grouped_slots = {}
@@ -356,7 +355,7 @@ def run_forever():
                 cancellation_override_ids = {
                     int(slot["id"]) for slot in floor_slots
                     if str(slot.get("status") or "").lower() == "available"
-                    and str(slot.get("reserved_by") or "") == "Cancellation override"
+                    and str(slot.get("reserved_by") or "") in {"Cancellation override", "Booking expiry override"}
                     and slot.get("reserved_at")
                     and slot["reserved_at"].date() == now.date()
                     and slot["reserved_at"].hour == now.hour
@@ -421,10 +420,12 @@ def run_forever():
                 free_for_simulated_reservations = [
                     slot for slot in normal_slots if slot["id"] not in occupied_ids
                 ]
-                reserved_rate = get_seed_reserved_rate(floor_name, current_hour)
+                # Synthetic demo reservations are separate from real bookings.
+                # Leave at least one bookable bay when the remaining capacity allows it.
+                reserved_rate = max(.06, min(.12, get_seed_reserved_rate(floor_name, current_hour)))
                 simulated_reservation_target = min(
-                    len(free_for_simulated_reservations),
-                    round(reserved_rate * len(floor_slots)),
+                    max(0, len(free_for_simulated_reservations) - 1),
+                    round(reserved_rate * len(normal_slots)),
                 )
                 if use_seed_profile and simulated_reservation_target:
                     scored_reserved_slots = []
@@ -456,10 +457,10 @@ def run_forever():
                            SET status = %s, vehicle_number = NULL,
                                reserved_by = %s, reserved_at = %s
                            WHERE id = %s
-                             AND NOT (
-                                 reserved_by = 'Cancellation override'
+                             AND NOT COALESCE((
+                                 reserved_by IN ('Cancellation override', 'Booking expiry override')
                                  AND reserved_at >= %s AND reserved_at < %s
-                             )
+                             ), FALSE)
                              AND NOT EXISTS (
                                  SELECT 1 FROM reservations active_booking
                                  WHERE active_booking.slot_id = parking_slots.id

@@ -30,7 +30,7 @@
     <form class="filters" id="filters">
       <select id="location" name="location" hidden><option value="Main Parking" selected>Main Parking</option></select>
       <div class="field"><label for="floor">Floor</label><select id="floor" name="floor"></select></div>
-      <div class="field"><label for="datetime">Forecast for</label><input id="datetime" name="datetime" type="datetime-local" step="3600" required></div>
+      <div class="field"><label for="datetime">Forecast for</label><input id="datetime" name="datetime" type="datetime-local" step="60" required></div>
       <button class="button" type="submit">Generate forecast</button>
     </form>
     <div id="message" class="error" hidden></div>
@@ -38,12 +38,12 @@
     <section class="summary" id="summary"></section>
     <div class="layout">
       <section class="card" style="grid-column:1/-1"><h2>Occupancy by floor</h2><p class="intro">Expected occupied and available bays for each floor at the selected time.</p><div id="floor-table" class="table-wrap"></div></section>
-      <section class="card" style="grid-column:1/-1"><h2 id="bay-title">Bay-level availability</h2><p class="intro">Availability and booking status for every bay on the selected floor at the selected date and hour.</p><div id="bay-grid" class="bay-grid"></div><div id="method" class="method" hidden></div><p class="fine">Predictions are learned from hourly parking history for each bay and floor. New bays show limited-history estimates until live readings accumulate.</p></section>
+      <section class="card" style="grid-column:1/-1"><h2 id="bay-title">Bay-level availability</h2><p class="intro">Availability and booking status for every bay on the selected floor at the selected date and time.</p><div id="bay-grid" class="bay-grid"></div><div id="method" class="method" hidden></div><p class="fine">Predictions use hourly parking history for each bay and floor. Times between hours blend the neighboring hourly estimates; booking checks use the exact selected time. New bays show limited-history estimates until live readings accumulate.</p></section>
     </div>
   </main>
   <script>
     const locationSelect=document.getElementById('location'),floorSelect=document.getElementById('floor'),dateInput=document.getElementById('datetime');
-    const earliest=new Date();earliest.setMinutes(0,0,0);dateInput.min=new Date(earliest.getTime()-earliest.getTimezoneOffset()*60000).toISOString().slice(0,16);const now=new Date(earliest);now.setHours(now.getHours()+1);dateInput.value=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    const earliest=new Date();earliest.setSeconds(0,0);earliest.setMinutes(earliest.getMinutes()+1);dateInput.min=new Date(earliest.getTime()-earliest.getTimezoneOffset()*60000).toISOString().slice(0,16);const now=new Date(earliest);now.setHours(now.getHours()+1);dateInput.value=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
     let groups=[];
     function setOptions(select,values,selected){select.replaceChildren(...values.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=value===selected;return option;}));}
     function selectedFloorGroups(data){return data.floors.filter(group=>group.location_name===locationSelect.value);}

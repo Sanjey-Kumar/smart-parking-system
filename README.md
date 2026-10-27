@@ -94,3 +94,18 @@ The per-bay classifier learns from hourly `parking_history` readings. `test_pred
 ## Fresh database setup gap
 
 The database schema for `users`, `parking_slots`, `reservations`, and `parking_history` is not checked into this project, so a fresh database cannot be initialized from the repository alone. Add a versioned schema and seed data before onboarding a new database or deploying a fresh instance.
+
+
+### Balanced demo demand
+
+The simulator blends 25% historical occupancy with 75% of a time-of-day demo demand curve, plus a small per-floor variation stable for the current date and hour. Simulated occupancy ranges from 20% to 70% of bays eligible for simulation. Synthetic demo reservations use a 6–12% share of eligible bays, leaving at least one free bay when possible. Real bookings and current cancellation overrides remain protected, so actual totals can exceed these demo limits. These are demonstration states, not real sensor readings. Hourly updates and five-second dashboard polling are unchanged.
+
+
+### Forecast at a selected minute
+
+The AI forecast accepts minute-level times (for example, 18:35). Between full hours it linearly interpolates the two neighboring hourly occupancy probabilities because the training data is hourly. Booking overlap checks and booking links retain the exact selected start time. This estimates minute-level availability from hourly history; it does not add minute-level sensor observations.
+
+
+### Automatic booking expiry
+
+Scheduled bookings complete at their exact end time, including bookings marked Arrived. Their open entry records close and their bay becomes available unless another active reservation requires it. The running simulator checks expiry every five seconds, independently of hourly demo occupancy changes; dashboard status polling and reservation-page loads also reconcile expiry. Released bays are protected from demo reassignment for the remainder of that hour. The service must be running for background expiry; when stopped, expiry catches up on the next supported page request or simulator startup.
